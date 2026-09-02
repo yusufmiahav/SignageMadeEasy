@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Calendar } from '../components/Calendar';
 import { PlaylistRow } from '../components/PlaylistRow';
 import { EventRow } from '../components/EventRow';
+import { DeviceScheduleCard } from '../components/DeviceScheduleCard';
 import { Icon } from '../components/icons/Icon';
 import type { AppState } from '../hooks/useAppState';
 import { activeContentIds, itemsForDate } from '../api/resolve';
@@ -20,10 +21,12 @@ interface ScheduleScreenProps {
   app: AppState;
   onOpenAddContent: (groupId: string) => void;
   onOpenAddEvent: (groupId: string) => void;
+  onOpenAddContentDevice: (deviceId: string) => void;
+  onOpenAddEventDevice: (deviceId: string) => void;
   onPreviewContent: (item: LibraryItem) => void;
 }
 
-export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onPreviewContent }: ScheduleScreenProps) {
+export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onOpenAddContentDevice, onOpenAddEventDevice, onPreviewContent }: ScheduleScreenProps) {
   const { groups, devices, library, reorderDefaultPlaylist, removeFromDefaultPlaylist, removeEvent, duplicateEvent, setItemDuration } = app;
   const [selectedGroupId, setSelectedGroupId] = useState(groups[0]?.id ?? '');
   const [calMonthOffset, setCalMonthOffset] = useState(0);
@@ -33,6 +36,10 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onPrevie
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const effectiveGroupId = groups.some((g) => g.id === selectedGroupId) ? selectedGroupId : (groups[0]?.id ?? '');
   const selectedGroup = groups.find((g) => g.id === effectiveGroupId);
+  // Misc/no-location screens get their own stacked list of schedule editors below —
+  // there's no shared "current location" to select between for these, and there can
+  // be several, independently configured (see DeviceScheduleCard's own comment).
+  const miscDevices = devices.filter((d) => !d.groupId);
 
   if (devices.length === 0) {
     return (
@@ -43,7 +50,24 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onPrevie
     );
   }
 
-  if (!selectedGroup) return null;
+  if (!selectedGroup) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <h1 style={{ margin: 0 }}>Schedule</h1>
+        {miscDevices.map((device) => (
+          <DeviceScheduleCard
+            key={device.id}
+            app={app}
+            device={device}
+            library={library}
+            onOpenAddContent={onOpenAddContentDevice}
+            onOpenAddEvent={onOpenAddEventDevice}
+            onPreviewContent={onPreviewContent}
+          />
+        ))}
+      </div>
+    );
+  }
 
   const effectiveDate = selectedCalDate ?? todayISO();
   const active = activeContentIds(selectedGroup);
@@ -162,7 +186,7 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onPrevie
         </div>
 
         <Calendar
-          group={selectedGroup}
+          events={selectedGroup.events}
           monthOffset={calMonthOffset}
           selectedDate={effectiveDate}
           onSelectDate={setSelectedCalDate}
@@ -213,6 +237,18 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onPrevie
           </div>
         )}
       </div>
+
+      {miscDevices.map((device) => (
+        <DeviceScheduleCard
+          key={device.id}
+          app={app}
+          device={device}
+          library={library}
+          onOpenAddContent={onOpenAddContentDevice}
+          onOpenAddEvent={onOpenAddEventDevice}
+          onPreviewContent={onPreviewContent}
+        />
+      ))}
     </div>
   );
 }
