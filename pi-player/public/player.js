@@ -21,6 +21,8 @@ const screens = {
 };
 const qrImg = document.getElementById('qr');
 const ipEl = document.getElementById('ip');
+const connectingIpEl = document.getElementById('connecting-ip');
+const connectingHubUrlEl = document.getElementById('connecting-hub-url');
 const connectingDetail = document.getElementById('connecting-detail');
 const unpairedHint = document.getElementById('unpaired-local-hint');
 const connectingHint = document.getElementById('connecting-local-hint');
@@ -854,6 +856,8 @@ async function pollOnce() {
       renderPlayerState(localContentState(data.localContent));
     } else if (!data.state) {
       playlistKey = null;
+      connectingIpEl.textContent = data.ip ?? 'unknown';
+      connectingHubUrlEl.textContent = data.hubUrl ?? 'unknown';
       connectingDetail.textContent = data.error ? `Last error: ${data.error}` : '';
       if (connectingHint) connectingHint.textContent = localUrl ? `Fail-safe: open ${localUrl} on your phone to upload content directly to this display.` : '';
       showScreen('connecting');
