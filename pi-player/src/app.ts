@@ -64,7 +64,7 @@ export function createApp() {
       ? { ssid: wifiStatus.hotspotSsid, password: wifiStatus.hotspotPassword, url: `http://${getLocalIp()}:8088/network-setup.html` }
       : null;
     res.json({
-      paired: config != null, ip: getLocalIp(), state: resolved, error, networkSetup, localContent: localContent.get(),
+      paired: config != null, ip: getLocalIp(), hubUrl: config?.hubUrl ?? null, state: resolved, error, networkSetup, localContent: localContent.get(),
       // Lets network-setup.html hide Wi-Fi/IP and USB-override/orientation/
       // resolution/underclock sections on a Windows player, where none of those
       // have an equivalent yet — see that page's own platform-detection script.
