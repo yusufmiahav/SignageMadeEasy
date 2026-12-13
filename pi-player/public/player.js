@@ -763,6 +763,18 @@ let lastFlashToken = null;
 // a flash overlay.
 let lastPdfJumpToken = null;
 
+// Consecutive-failure counter for pollOnce's own fetch to this device's local
+// agent (STATE_URL) — a single dropped/slow poll (a brief loopback hiccup, Edge
+// momentarily throttling a background fetch, AV/firewall interference, etc.) used
+// to flip the kiosk straight to "Local agent unreachable", then straight back the
+// next successful poll 2s later, flashing between that and whatever screen was
+// showing before. Requiring a short run of consecutive failures before acting on
+// one — and leaving the current screen alone while below that threshold — gives
+// the normal case (one bad poll here and there) nothing to flash, while a real
+// outage (which fails every poll) still surfaces within a few seconds.
+let consecutiveFailures = 0;
+const FAILURE_THRESHOLD = 3;
+
 function triggerIdentifyFlash() {
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed; inset:0; z-index:9999; pointer-events:none; background:#fff;';
@@ -806,6 +818,11 @@ async function pollOnce() {
   try {
     const res = await fetch(STATE_URL);
     const data = await res.json();
+    // This poll reached the local agent and got a real response — whatever it
+    // says, that's a fresh, authoritative read, not a guess papering over a
+    // dropped request. Reset the run of failures immediately, before any of the
+    // branches below run, so a single good poll always clears it.
+    consecutiveFailures = 0;
     const localUrl = data.ip ? `http://${data.ip}:8088/network-setup.html` : null;
 
     // Checked unconditionally, before the screen-state branching below, so identify
@@ -861,8 +878,16 @@ async function pollOnce() {
       renderPlayerState(data.state);
     }
   } catch (err) {
-    connectingDetail.textContent = `Local agent unreachable: ${err}`;
-    showScreen('connecting');
+    consecutiveFailures += 1;
+    // Below the threshold: leave whatever's currently on screen alone rather than
+    // jumping to the unreachable screen for what's likely a one-off blip that the
+    // very next poll (2s away) will clear on its own — that's the flash this
+    // guards against. Only once failures run long enough to look like a real
+    // outage do we actually switch the screen, same as a genuine disconnect would.
+    if (consecutiveFailures >= FAILURE_THRESHOLD) {
+      connectingDetail.textContent = `Local agent unreachable: ${err}`;
+      showScreen('connecting');
+    }
   } finally {
     setTimeout(pollOnce, POLL_INTERVAL_MS);
   }
