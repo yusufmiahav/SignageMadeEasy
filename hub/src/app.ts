@@ -22,22 +22,58 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp() {
   const app = express();
-  // credentials: true (needed for the session cookie) requires an explicit origin
-  // rather than cors()'s default wildcard — origin: true reflects the request's own
-  // Origin header, which covers both the same-origin production deployment (hub
-  // serves the control app itself) and the cross-origin dev setup (vite dev server
-  // on a different port than the hub).
+  app.disable('x-powered-by');
+
+  // Baseline security headers on every response. The control app is served from
+  // this same origin, so it never needs to be framed by another site (clickjacking)
+  // and nothing should be MIME-sniffed into a different type than declared.
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('X-Frame-Options', 'DENY');
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('Content-Security-Policy', "frame-ancestors 'none'");
+    next();
+  });
+
+  // CORS: in production the hub serves the control app itself (same origin), so no
+  // cross-origin access is needed at all — and reflecting *any* Origin with
+  // credentials (the old behaviour) let any page on the same site (e.g. another
+  // app on this NAS's IP) drive the whole API with the user's session. Extra
+  // origins (e.g. the vite dev server) can be allowed explicitly with
+  // SIGNAGE_ALLOWED_ORIGINS=http://localhost:5173,http://... . The Pis and the
+  // Companion module call the API from Node, where CORS doesn't apply.
   // exposedHeaders lets the control app's fetch() read the two custom headers
-  // devices.ts's /:id/preview route sets on a stale (cached, Pi unreachable) reply —
-  // without this, browsers hide every response header except a small CORS-safelisted
-  // set from JS even though the body itself came through fine.
-  app.use(cors({ origin: true, credentials: true, exposedHeaders: ['X-Preview-Stale', 'X-Preview-At'] }));
+  // devices.ts's /:id/preview route sets on a stale (cached, Pi unreachable) reply.
+  const allowedOrigins = new Set(
+    (process.env.SIGNAGE_ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean),
+  );
+  app.use(cors({
+    origin: (origin, cb) => cb(null, !!origin && allowedOrigins.has(origin)),
+    credentials: true,
+    exposedHeaders: ['X-Preview-Stale', 'X-Preview-At'],
+  }));
   // A backup export/import (see routes/backup.ts) is pure JSON metadata, no binary,
   // but a large library/device count could still exceed express's 100kb default —
   // raised generously since every other route here sends tiny bodies anyway.
   app.use(express.json({ limit: '10mb' }));
 
-  app.use('/uploads', express.static(UPLOADS_DIR));
+  // Uploaded media stays reachable without a login (each Pi downloads from here),
+  // but is sandboxed: even if a crafted file (e.g. an SVG with a script in it) is
+  // opened directly in a browser tab, it runs with no script access to this origin.
+  app.use('/uploads', express.static(UPLOADS_DIR, {
+    dotfiles: 'deny',
+    index: false,
+    setHeaders: (res, filePath) => {
+      // The control app previews PDFs in an iframe (PreviewContent.tsx), so uploads
+      // may be framed by this origin only. Chrome's PDF viewer refuses to run in a
+      // sandboxed document, and a PDF can't script this origin anyway, so PDFs skip
+      // the sandbox; everything else (images, SVGs, video) gets it.
+      res.set('X-Frame-Options', 'SAMEORIGIN');
+      res.set('Content-Security-Policy', filePath.toLowerCase().endsWith('.pdf')
+        ? "frame-ancestors 'self'"
+        : "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'");
+    },
+  }));
 
   // Only the management API below needs a login — the Pi-facing routes
   // (playerRouter, and devicesRouter's own heartbeat route specifically) have no

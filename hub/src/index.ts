@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { isDefaultPin } from './auth.js';
 import { startPolling } from './tflStatus.js';
 import * as tflArrivals from './tflArrivals.js';
 import * as tapoSchedule from './tapoSchedule.js';
@@ -9,6 +10,9 @@ const PORT = Number(process.env.PORT ?? 4000);
 const app = createApp();
 app.listen(PORT, () => {
   console.log(`SignageMadeEasy hub listening on :${PORT}`);
+  if (isDefaultPin()) {
+    console.warn('WARNING: the control app is still using the default PIN. Set SIGNAGE_PIN (see hub/README.md) so other people on your network cannot log in.');
+  }
 });
 
 // Started here (the real process entrypoint), not inside createApp() — createApp()

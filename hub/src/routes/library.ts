@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -40,13 +40,43 @@ export function formatBytes(bytes: number): string {
 // from) this number.
 export const UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
 
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOADS_DIR,
-    filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname)}`),
-  }),
-  limits: { fileSize: UPLOAD_MAX_BYTES },
-});
+// Each upload route only accepts the file types it's for. The stored filename
+// keeps the original extension (that's what decides the Content-Type the file is
+// later served with from /uploads), so without this an .html file sent to the
+// image route would be stored and served as a web page from the hub's own origin.
+const ALLOWED_EXTENSIONS = {
+  image: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.avif'],
+  video: ['.mp4', '.mov', '.m4v', '.avi', '.mkv', '.webm', '.wmv', '.flv', '.3gp', '.mpeg', '.mpg', '.ts', '.ogv'],
+  pdf: ['.pdf'],
+  pptx: ['.ppt', '.pptx'],
+} as const;
+
+class UnsupportedFileTypeError extends Error {}
+
+function uploadFor(kind: keyof typeof ALLOWED_EXTENSIONS) {
+  return multer({
+    storage: multer.diskStorage({
+      destination: UPLOADS_DIR,
+      filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`),
+    }),
+    limits: { fileSize: UPLOAD_MAX_BYTES },
+    fileFilter: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      if ((ALLOWED_EXTENSIONS[kind] as readonly string[]).includes(ext)) return cb(null, true);
+      cb(new UnsupportedFileTypeError(`"${file.originalname}" isn't a supported ${kind} file (allowed: ${ALLOWED_EXTENSIONS[kind].join(', ')})`));
+    },
+  }).single('file');
+}
+
+// Wraps a multer middleware so a wrong file type comes back as a clear 400 the
+// control app can show, instead of falling through to the generic 500 handler.
+function accept(kind: keyof typeof ALLOWED_EXTENSIONS): RequestHandler {
+  const mw = uploadFor(kind);
+  return (req, res, next) => mw(req, res, (err?: unknown) => {
+    if (err instanceof UnsupportedFileTypeError) return res.status(400).json({ error: err.message });
+    next(err);
+  });
+}
 
 libraryRouter.get('/', (_req, res) => {
   res.json(store.listLibrary());
@@ -61,7 +91,7 @@ libraryRouter.put('/reorder', (req, res) => {
   res.status(204).end();
 });
 
-libraryRouter.post('/image', upload.single('file'), (req, res) => {
+libraryRouter.post('/image', accept('image'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file is required' });
   const item = store.addLibraryItem({
     name: req.file.originalname,
@@ -88,7 +118,7 @@ function runCapInBackground(itemId: string, sourcePath: string, cappedPath: stri
   });
 }
 
-libraryRouter.post('/video', upload.single('file'), async (req, res) => {
+libraryRouter.post('/video', accept('video'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file is required' });
   const duration = await getVideoDuration(req.file.path);
   const fullUrl = `/uploads/${req.file.filename}`;
@@ -117,7 +147,7 @@ libraryRouter.post('/video', upload.single('file'), async (req, res) => {
   }
 });
 
-libraryRouter.post('/pdf', upload.single('file'), (req, res) => {
+libraryRouter.post('/pdf', accept('pdf'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file is required' });
   const buffer = fs.readFileSync(req.file.path);
   const pageCount = countPdfPages(buffer);
@@ -139,7 +169,7 @@ libraryRouter.post('/pdf', upload.single('file'), (req, res) => {
 // upload progress bar's 100% simply holds a little longer while this runs. The
 // original .pptx/.ppt is discarded either way — only the converted PDF is ever
 // served, same as the raw source of an uploaded PDF isn't kept separately from itself.
-libraryRouter.post('/pptx', upload.single('file'), async (req, res) => {
+libraryRouter.post('/pptx', accept('pptx'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file is required' });
   const pdfFilename = `${path.basename(req.file.filename, path.extname(req.file.filename))}.pdf`;
   const pdfPath = path.join(UPLOADS_DIR, pdfFilename);

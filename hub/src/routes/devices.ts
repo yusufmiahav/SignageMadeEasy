@@ -40,7 +40,11 @@ function publicHubUrl(req: Request): string {
 devicesRouter.post('/:id/heartbeat', (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
-  const ip = (req.body?.ip as string | undefined) ?? req.ip ?? device.ip;
+  // The Pi reports its own IP (it knows which interface it's actually using), but
+  // this route has no login, so only accept something that's plainly an IPv4
+  // address — never an arbitrary hostname/URL the hub would later send commands to.
+  const reported = req.body?.ip;
+  const ip = typeof reported === 'string' && /^(\d{1,3}\.){3}\d{1,3}$/.test(reported) ? reported : (req.ip ?? device.ip);
   const { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable } = req.body ?? {};
   store.recordHeartbeat(req.params.id, ip, { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable });
   res.status(204).end();
