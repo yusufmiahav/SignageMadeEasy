@@ -396,7 +396,7 @@ export function HomeScreen({
       {selectMode && (
         <div className="batch-bar" role="region" aria-label="Batch actions">
           <span className="batch-count"><strong>{selectedIds.length}</strong> selected</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleDevices.map((d) => d.id)))}>All {filter === 'all' ? '' : filter}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleDevices.map((d) => d.id)))}>Select all{filter === 'all' ? '' : ` ${filter}`}</button>
           <button type="button" className="btn btn-ghost btn-sm" disabled={selectedIds.length === 0} onClick={() => setSelected(new Set())}>None</button>
           <select
             className="input batch-move"

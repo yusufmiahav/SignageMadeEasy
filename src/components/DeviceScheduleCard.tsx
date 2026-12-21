@@ -78,6 +78,9 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
             No group · {defaultItems.length} item{defaultItems.length === 1 ? '' : 's'} · {device.events.length} event{device.events.length === 1 ? '' : 's'}
           </span>
         </span>
+        {!expanded && todaysEvent && (
+          <span className="tag tag-accent" style={{ fontSize: 10 }} title={todaysEvent.name}>{todaysEventIsLive ? 'Event live' : 'Event today'}</span>
+        )}
         <span className={`tag ${todayTagClass}`} style={{ fontSize: 10 }}>{todayLabel}</span>
       </button>
       {expanded && (<>

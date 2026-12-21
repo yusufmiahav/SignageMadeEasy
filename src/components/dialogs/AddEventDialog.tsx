@@ -67,17 +67,25 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
     if (!allDay && (!startTime || !endTime)) return setError('Pick both a start and end time.');
     if (!allDay && endTime <= startTime) return setError('The end time must be after the start time (windows can’t cross midnight).');
     if (recurring && days.size === 0) return setError('Pick at least one day of the week.');
-    if (checked.size === 0) return setError('Pick at least one item to show.');
+    // An event with no items is valid (the screen shows nothing for that window),
+    // but it's usually a mistake — check first.
+    if (checked.size === 0 && !window.confirm('No media picked — the screen will show nothing during this event. Schedule it anyway?')) return;
     setError('');
     setSaving(true);
     const fallbackName = new Date(`${start}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-    await onConfirm({
+    try {
+      await onConfirm({
       name: name.trim() || `Scheduled ${fallbackName}`, start, end, libIds: Array.from(checked),
       startTime: allDay ? undefined : startTime,
       endTime: allDay ? undefined : endTime,
-      daysOfWeek: recurring ? Array.from(days) : undefined,
-    });
-    setSaving(false);
+        daysOfWeek: recurring ? Array.from(days) : undefined,
+      });
+    } catch (err) {
+      setError(`Couldn't save: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return;
+    } finally {
+      setSaving(false);
+    }
     onClose();
   };
 

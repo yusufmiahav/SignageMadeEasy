@@ -580,10 +580,21 @@ export function useAppState() {
     await refreshDevices();
   }, [refreshDevices]);
 
+  // A grouped screen gets its location from its group. Taking it out of the group
+  // ("No group") would otherwise drop it out of that site entirely, so it keeps the
+  // group's location unless it already has its own.
+  const keepLocationOnUngroup = useCallback(async (id: string, groupId: string | null) => {
+    if (groupId !== null) return;
+    const device = devices.find((d) => d.id === id);
+    const oldGroup = device?.groupId ? groups.find((g) => g.id === device.groupId) : undefined;
+    if (device && !device.locationId && oldGroup?.locationId) await api.setDeviceLocation(id, oldGroup.locationId);
+  }, [devices, groups]);
+
   const moveDevice = useCallback(async (id: string, groupId: string | null) => {
+    await keepLocationOnUngroup(id, groupId);
     await api.moveDevice(id, groupId);
     await refreshDevices();
-  }, [refreshDevices]);
+  }, [keepLocationOnUngroup, refreshDevices]);
 
   const setDeviceLocation = useCallback(async (id: string, locationId: string | null) => {
     await api.setDeviceLocation(id, locationId);
@@ -776,10 +787,13 @@ export function useAppState() {
   }, [showToast]);
 
   const moveDevices = useCallback(async (ids: string[], groupId: string | null) => {
-    await Promise.all(ids.map((id) => api.moveDevice(id, groupId)));
+    await Promise.all(ids.map(async (id) => {
+      await keepLocationOnUngroup(id, groupId);
+      await api.moveDevice(id, groupId);
+    }));
     await refreshDevices();
     showToast(`Moved ${ids.length} screen${ids.length === 1 ? '' : 's'}`);
-  }, [refreshDevices, showToast]);
+  }, [keepLocationOnUngroup, refreshDevices, showToast]);
 
   const removeDevices = useCallback(async (ids: string[]) => {
     if (!window.confirm(`Remove ${ids.length} screen${ids.length === 1 ? '' : 's'}? They will be unpaired from the hub and go back to showing their pairing code.`)) return false;

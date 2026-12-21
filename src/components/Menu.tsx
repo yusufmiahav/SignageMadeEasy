@@ -41,7 +41,7 @@ interface MenuProps {
  */
 export function Menu({ label, icon = 'moreHorizontal', compact, buttonClassName, entries }: MenuProps) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const items = entries.filter(Boolean) as Exclude<MenuEntry, null | false>[];
@@ -58,13 +58,20 @@ export function Menu({ label, icon = 'moreHorizontal', compact, buttonClassName,
   const place = useCallback(() => {
     if (!buttonRef.current || !menuRef.current) return;
     const b = buttonRef.current.getBoundingClientRect();
-    const m = menuRef.current.getBoundingClientRect();
+    const width = menuRef.current.offsetWidth;
+    // Natural height, not the possibly-constrained current one.
+    const natural = menuRef.current.scrollHeight + 2;
     const margin = 8;
-    let left = b.right - m.width;
-    left = Math.max(margin, Math.min(left, window.innerWidth - m.width - margin));
-    let top = b.bottom + 4;
-    if (top + m.height > window.innerHeight - margin && b.top - m.height - 4 > margin) top = b.top - m.height - 4;
-    setPos({ top, left });
+    const left = Math.max(margin, Math.min(b.right - width, window.innerWidth - width - margin));
+    const below = window.innerHeight - b.bottom - 4 - margin;
+    const above = b.top - 4 - margin;
+    // Open where it fits; if it fits neither side, use the roomier side and let the
+    // list scroll inside that space rather than running off the screen.
+    const openBelow = natural <= below || below >= above;
+    const maxHeight = Math.max(120, openBelow ? below : above);
+    const height = Math.min(natural, maxHeight);
+    const top = openBelow ? b.bottom + 4 : b.top - 4 - height;
+    setPos({ top, left, maxHeight });
   }, []);
 
   useLayoutEffect(() => {
@@ -139,7 +146,7 @@ export function Menu({ label, icon = 'moreHorizontal', compact, buttonClassName,
           role="menu"
           aria-label={label}
           className="menu-popover"
-          style={pos ? { top: pos.top, left: pos.left } : { visibility: 'hidden', top: 0, left: 0 }}
+          style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { visibility: 'hidden', top: 0, left: 0 }}
           onKeyDown={onMenuKey}
         >
           {items.map((entry, i) => {

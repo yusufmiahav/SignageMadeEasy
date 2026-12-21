@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from './icons/Icon';
 import { Menu, type MenuEntry } from './Menu';
 import { previewImageUrl } from './libraryItemMeta';
@@ -75,11 +75,15 @@ export function DeviceRow(props: DeviceRowProps) {
   } = props;
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(device.name);
+  // Set when Escape cancels, so the blur that follows the input unmounting doesn't save.
+  const skipSave = useRef(false);
   const thumb = nowPlayingItem && previewImageUrl(nowPlayingItem);
   const isOnline = device.status === 'online';
   const isOverridden = device.forcedPlaylist.length > 0;
 
   const save = () => {
+    if (skipSave.current) { skipSave.current = false; return; }
+    skipSave.current = true; // Enter then blur-on-unmount must not save twice
     const trimmed = name.trim();
     if (trimmed && trimmed !== device.name) onRename(device.id, trimmed);
     setEditing(false);
@@ -93,8 +97,8 @@ export function DeviceRow(props: DeviceRowProps) {
 
   const entries: MenuEntry[] = [
     nowPlayingItem ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: () => onPreview(nowPlayingItem) } : null,
-    { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => onFlash(device), disabled: !isOnline, hint: isOnline ? undefined : 'Screen is offline' },
-    { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); setEditing(true); } },
+    { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => onFlash(device), hint: isOnline ? undefined : 'Not heard from recently — may not respond' },
+    { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); skipSave.current = false; setEditing(true); } },
     { label: 'Move to group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
     'divider',
     { heading: 'Override this screen' },
@@ -119,7 +123,7 @@ export function DeviceRow(props: DeviceRowProps) {
     device.dualOutputCapable && device.outputIndex === 1 && !hasSecondOutput
       ? { label: 'Pair second output…', icon: 'copy', onSelect: () => onPairSecondOutput(device) }
       : null,
-    { label: 'Restart…', icon: 'restart', onSelect: () => onRestart(device), disabled: !isOnline, hint: isOnline ? undefined : 'Screen is offline' },
+    { label: 'Restart…', icon: 'restart', onSelect: () => onRestart(device), hint: isOnline ? undefined : 'Not heard from recently — may not respond' },
     { label: 'Remove screen…', icon: 'trash', danger: true, onSelect: () => onRemove(device.id) },
   ];
 
@@ -157,7 +161,7 @@ export function DeviceRow(props: DeviceRowProps) {
               autoFocus
               onChange={(e) => setName(e.target.value)}
               onBlur={save}
-              onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { skipSave.current = true; setEditing(false); } }}
             />
           ) : (
             <span className="device-row-name">{device.name}</span>

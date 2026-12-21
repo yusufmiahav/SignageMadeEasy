@@ -638,7 +638,6 @@ h1 {
 .btn-warning:active { background: color-mix(in srgb, var(--color-text) 14%, transparent); border-color: var(--color-divider); }
 
 .btn-sm { font-size: 13px; padding: 6px 10px; min-height: 34px; }
-.btn-labelled { justify-content: flex-start; gap: 8px; }
 
 .status-dot { width: 10px; height: 10px; }
 .status-dot.online { background: var(--color-ok); }
@@ -653,41 +652,6 @@ h1 {
   display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
   text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 60%, transparent);
 }
-
-/* — action grids: wrap labelled buttons into neat rows at any width — */
-.action-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-}
-.action-grid-tight { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
-.action-grid > .btn { width: 100%; }
-
-/* — Home: "Every screen" / "Set up" panels — */
-.toolbar-panels { display: grid; gap: 12px; }
-@media (min-width: 900px) { .toolbar-panels { grid-template-columns: 1fr 1fr; } }
-.toolbar-panel {
-  background: var(--color-surface); padding: 12px; display: flex; flex-direction: column; gap: 10px;
-}
-.toolbar-panel-head { display: flex; flex-direction: column; gap: 2px; }
-.toolbar-panel-title { margin: 0; font-size: 15px; }
-.toolbar-panel-hint { font-size: 12px; color: color-mix(in srgb, var(--color-text) 65%, transparent); }
-
-/* — screen card — */
-.device-card { display: flex; flex-direction: column; gap: 10px; }
-.device-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.device-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device-card-meta { display: flex; gap: 6px; flex-wrap: wrap; }
-.device-card-now { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device-card-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--color-divider); }
-.device-card-row { display: flex; align-items: center; gap: 8px; }
-.device-card-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.preview-box { position: relative; }
-.preview-open { position: absolute; right: 6px; bottom: 6px; background: var(--color-bg); }
-.device-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-
-.reorder-arrows { display: flex; flex-direction: column; }
-.reorder-arrows .btn { width: 32px; height: 22px; padding: 0; }
 
 /* — default-PIN warning banner — */
 .security-banner {
@@ -707,7 +671,6 @@ h1 {
   .app-tabbar { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .app-tabbar-btn { min-height: var(--tap); font-size: 12px; }
 }
-.action-grid-tight > .btn { justify-content: center; text-align: center; }
 .device-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
 
 /* Library thumbnail overlay buttons: solid chips, big enough to tap (36px) but
@@ -748,7 +711,7 @@ h1 {
 :root[data-theme='dark'] .input { background: #16161a; border-color: #34343c; color: var(--color-text); }
 :root[data-theme='dark'] .card { background: var(--color-surface); }
 
-.btn, .input, .card, .chip, .device-row, .menu-popover, .batch-bar, .toolbar-panel, .security-banner { border-radius: var(--radius-md); }
+.btn, .input, .card, .chip, .device-row, .menu-popover, .batch-bar, .security-banner { border-radius: var(--radius-md); }
 
 /* — page header — */
 .home { display: flex; flex-direction: column; gap: 14px; padding-bottom: 72px; }
@@ -861,7 +824,8 @@ button.calendar-cell:hover { background: color-mix(in srgb, var(--color-text) 8%
 button.calendar-cell.is-selected { background: var(--color-text) !important; color: var(--color-bg) !important; }
 .calendar-dot { position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--color-accent); }
 button.calendar-cell.is-selected .calendar-dot { background: var(--color-bg); }
-:root[data-theme='dark'] button.calendar-cell[style*="accent-100"] { background: #3a1f19 !important; color: #ffb4a3 !important; }
+button.calendar-cell.has-event { background: var(--color-accent-100); color: var(--color-accent-800); }
+:root[data-theme='dark'] button.calendar-cell.has-event { background: #3a1f19; color: #ffb4a3; }
 .calendar-hint { margin: 0; font-size: 12px; color: var(--muted); text-align: center; }
 .settings-row-group { width: auto; max-width: 160px; min-height: 34px; padding: 4px 8px; font-size: 13px; }
 .schedule-card-toggle {

@@ -36,7 +36,9 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onAc
   const cells: { day: number; dateStr: string; eventName: string }[] = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${pad2(month + 1)}-${pad2(d)}`;
-    const dayEvents = events.filter((e) => dateStr >= e.start && dateStr <= e.end);
+    const weekday = new Date(year, month, d).getDay();
+    // Same rule the hub uses: a weekday-restricted event only plays on those days.
+    const dayEvents = events.filter((e) => dateStr >= e.start && dateStr <= e.end && (!e.daysOfWeek || e.daysOfWeek.length === 0 || e.daysOfWeek.includes(weekday)));
     cells.push({ day: d, dateStr, eventName: dayEvents.map((e) => e.name).join(', ') });
   }
 
@@ -68,11 +70,9 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onAc
               title={cell.eventName || (isSelected && onActivateDate ? 'Tap again to schedule media on this day' : undefined)}
               aria-label={`${cell.dateStr}${cell.eventName ? `, ${cell.eventName}` : ''}${isSelected ? ', selected' : ''}`}
               aria-pressed={isSelected}
-              className={`calendar-cell${isSelected ? ' is-selected' : ''}`}
+              className={`calendar-cell${isSelected ? ' is-selected' : ''}${cell.eventName ? ' has-event' : ''}`}
               onClick={() => (isSelected && onActivateDate ? onActivateDate(cell.dateStr) : onSelectDate(cell.dateStr))}
               style={{
-                background: cell.eventName ? 'var(--color-accent-100)' : 'transparent',
-                color: cell.eventName ? 'var(--color-accent-800)' : 'var(--color-text)',
                 fontWeight: isToday || isSelected ? 800 : 400,
                 border: isSelected ? '1px solid var(--color-text)' : isToday ? '1px solid var(--color-accent)' : '1px solid transparent',
               }}
