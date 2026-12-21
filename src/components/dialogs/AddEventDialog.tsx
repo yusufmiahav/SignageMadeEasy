@@ -3,8 +3,8 @@ import { DialogShell } from './DialogShell';
 import { FolderTreeList } from '../FolderTreeList';
 import type { AppState } from '../../hooks/useAppState';
 import type { LibraryItem, ScheduleEvent } from '../../api/types';
+import { TYPE_LABEL } from '../libraryItemMeta';
 
-const TYPE_LABEL: Record<string, string> = { image: 'Image', video: 'Video', pdf: 'PDF', announcement: 'Announcement' };
 
 // 0=Sunday..6=Saturday, matching ScheduleEvent.daysOfWeek/JS Date.getDay() — shown
 // Mon-first since that's the more natural reading order for a work-week pattern
@@ -23,13 +23,17 @@ interface AddEventDialogProps {
   app: AppState;
   onConfirm: (event: Omit<ScheduleEvent, 'id'>) => Promise<unknown>;
   onClose: () => void;
+  /** Pre-fills start and end — set when opened by tapping a calendar day twice. */
+  initialDate?: string;
 }
 
-export function AddEventDialog({ app, onConfirm, onClose }: AddEventDialogProps) {
+export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEventDialogProps) {
   const { library, folders } = app;
   const [name, setName] = useState('');
-  const [start, setStart] = useState(todayISO());
-  const [end, setEnd] = useState(todayISO());
+  const [start, setStart] = useState(initialDate ?? todayISO());
+  const [end, setEnd] = useState(initialDate ?? todayISO());
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [allDay, setAllDay] = useState(true);
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('17:00');
@@ -55,23 +59,32 @@ export function AddEventDialog({ app, onConfirm, onClose }: AddEventDialogProps)
     });
   };
 
+  // Every check used to just `return` silently, so "Add event" looked broken when a
+  // field was missing. Each now says what to fix.
   const confirm = async () => {
-    if (!name.trim() || !start || !end) return;
-    if (!allDay && (!startTime || !endTime)) return;
-    if (recurring && days.size === 0) return;
+    if (!start || !end) return setError('Pick a start and end date.');
+    if (end < start) return setError('The end date is before the start date.');
+    if (!allDay && (!startTime || !endTime)) return setError('Pick both a start and end time.');
+    if (!allDay && endTime <= startTime) return setError('The end time must be after the start time (windows can’t cross midnight).');
+    if (recurring && days.size === 0) return setError('Pick at least one day of the week.');
+    if (checked.size === 0) return setError('Pick at least one item to show.');
+    setError('');
+    setSaving(true);
+    const fallbackName = new Date(`${start}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
     await onConfirm({
-      name: name.trim(), start, end, libIds: Array.from(checked),
+      name: name.trim() || `Scheduled ${fallbackName}`, start, end, libIds: Array.from(checked),
       startTime: allDay ? undefined : startTime,
       endTime: allDay ? undefined : endTime,
       daysOfWeek: recurring ? Array.from(days) : undefined,
     });
+    setSaving(false);
     onClose();
   };
 
   return (
-    <DialogShell title="Add an event" onClose={onClose}>
+    <DialogShell title={initialDate ? `Schedule media · ${new Date(`${initialDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Schedule media'} onClose={onClose}>
       <div className="field">
-        <label htmlFor="ev-name">Event name</label>
+        <label htmlFor="ev-name">Name <span className="text-muted">(optional)</span></label>
         <input className="input" id="ev-name" placeholder="e.g. Back to School Promo" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -109,9 +122,9 @@ export function AddEventDialog({ app, onConfirm, onClose }: AddEventDialogProps)
         </div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontSize: 13 }}>All day</span>
+        <span style={{ fontSize: 13 }}>Only during certain times</span>
         <label className="toggle">
-          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+          <input type="checkbox" aria-label="Only during certain times" checked={!allDay} onChange={(e) => setAllDay(!e.target.checked)} />
           <span className="toggle-track">
             <span className="toggle-dot" />
           </span>
@@ -129,6 +142,18 @@ export function AddEventDialog({ app, onConfirm, onClose }: AddEventDialogProps)
               <input className="input" id="ev-end-time" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             </div>
           </div>
+          <div className="chip-group" role="group" aria-label="Quick times" style={{ alignSelf: 'flex-start', flexWrap: 'wrap', borderRadius: 'var(--radius-md)' }}>
+            {([['Morning', '08:00', '12:00'], ['Lunch', '12:00', '14:00'], ['Afternoon', '12:00', '17:00'], ['Evening', '17:00', '22:00'], ['Opening hours', '09:00', '17:00']] as const).map(([label, from, to]) => (
+              <button
+                key={label}
+                type="button"
+                className={`chip${startTime === from && endTime === to ? ' is-active' : ''}`}
+                onClick={() => { setStartTime(from); setEndTime(to); }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="dialog-body text-muted" style={{ fontSize: 12, margin: 0 }}>
             Only replaces the default playlist during this daily window within the date range above — outside it, the
             default playlist plays as usual. Doesn't support a window that crosses midnight (e.g. 10pm–2am).
@@ -144,14 +169,17 @@ export function AddEventDialog({ app, onConfirm, onClose }: AddEventDialogProps)
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: '1px solid var(--color-divider)', cursor: 'pointer' }}>
               <input type="checkbox" checked={checked.has(item.id)} onChange={() => toggle(item.id)} />
               <span style={{ flex: 1, fontSize: 13 }}>{item.name}</span>
-              <span className="tag tag-neutral">{TYPE_LABEL[item.type]}</span>
+              <span className="tag tag-neutral">{TYPE_LABEL[item.type] ?? item.type}</span>
             </label>
           )}
         />
       </div>
+      {error && <div className="dialog-warning" role="alert">{error}</div>}
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-primary" onClick={() => void confirm()}>Add event</button>
+        <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void confirm()}>
+          {checked.size > 0 ? `Schedule ${checked.size} item${checked.size === 1 ? '' : 's'}` : 'Schedule'}
+        </button>
       </div>
     </DialogShell>
   );

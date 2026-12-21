@@ -45,10 +45,10 @@ type DialogState =
   | { type: 'addGroup'; locationId: string | null }
   | { type: 'uploadContent' }
   | { type: 'addContent'; groupId: string }
-  | { type: 'addEvent'; groupId: string }
+  | { type: 'addEvent'; groupId: string; date?: string }
   /** Same two dialogs, scoped to a single standalone screen (no group) instead of a group. */
   | { type: 'addContentDevice'; deviceId: string }
-  | { type: 'addEventDevice'; deviceId: string }
+  | { type: 'addEventDevice'; deviceId: string; date?: string }
   | { type: 'addAnnouncement' }
   | { type: 'addNdiSource' }
   | { type: 'addTflStatus' }
@@ -57,13 +57,13 @@ type DialogState =
   | { type: 'configureTfl'; item: LibraryItem }
   | { type: 'announcementPicker'; device: Device }
   | { type: 'moveDevice'; device: Device }
-  /** DeviceCard's "Pair second output" action — only shown for a dualOutputCapable, outputIndex-1 device with no outputIndex-2 sibling yet at the same IP. */
+  /** DeviceRow's "Pair second output" action — only shown for a dualOutputCapable, outputIndex-1 device with no outputIndex-2 sibling yet at the same IP. */
   | { type: 'pairSecondOutput'; device: Device }
   /** `groupId: null` means the global "force on every screen" action from the Home tab. */
   | { type: 'forceContent'; groupId: string | null }
   | { type: 'forceAnnouncement'; groupId: string | null }
   | { type: 'blackout'; groupId: string | null }
-  /** Same three actions, scoped to a single screen instead of a whole group — forceContentDevice/blackoutDevice work on a grouped screen too, overriding its group (see DeviceCard's forcedContentName comment); forceAnnouncementDevice stays standalone-only. */
+  /** Same three actions, scoped to a single screen instead of a whole group — forceContentDevice/blackoutDevice work on a grouped screen too, overriding its group (see DeviceRow's forcedContentName comment); forceAnnouncementDevice stays standalone-only. */
   | { type: 'forceContentDevice'; deviceId: string }
   | { type: 'forceAnnouncementDevice'; deviceId: string }
   | { type: 'blackoutDevice'; deviceId: string }
@@ -143,6 +143,8 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onForceContentForDevice={(deviceId) => setDialog({ type: 'forceContentDevice', deviceId })}
             onForceAnnouncementForDevice={(deviceId) => setDialog({ type: 'forceAnnouncementDevice', deviceId })}
             onOpenBlackoutForDevice={(deviceId) => setDialog({ type: 'blackoutDevice', deviceId })}
+            onForceContentForDevices={(deviceIds) => setDialog({ type: 'forceContentDevices', deviceIds })}
+            onOpenBlackoutForDevices={(deviceIds) => setDialog({ type: 'blackoutDevices', deviceIds })}
             onMoveDevice={(device) => setDialog({ type: 'moveDevice', device })}
             onPairSecondOutput={(device) => setDialog({ type: 'pairSecondOutput', device })}
             onPickAnnouncement={(device) => setDialog({ type: 'announcementPicker', device })}
@@ -168,9 +170,9 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
           <ScheduleScreen
             app={app}
             onOpenAddContent={(groupId) => setDialog({ type: 'addContent', groupId })}
-            onOpenAddEvent={(groupId) => setDialog({ type: 'addEvent', groupId })}
+            onOpenAddEvent={(groupId, date) => setDialog({ type: 'addEvent', groupId, date })}
             onOpenAddContentDevice={(deviceId) => setDialog({ type: 'addContentDevice', deviceId })}
-            onOpenAddEventDevice={(deviceId) => setDialog({ type: 'addEventDevice', deviceId })}
+            onOpenAddEventDevice={(deviceId, date) => setDialog({ type: 'addEventDevice', deviceId, date })}
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
           />
         )}
@@ -232,7 +234,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
         />
       )}
       {dialog?.type === 'addEvent' && (
-        <AddEventDialog app={app} onConfirm={(event) => app.addEvent(dialog.groupId, event)} onClose={closeDialog} />
+        <AddEventDialog app={app} initialDate={dialog.date} onConfirm={(event) => app.addEvent(dialog.groupId, event)} onClose={closeDialog} />
       )}
       {dialog?.type === 'addContentDevice' && (
         <AddContentDialog
@@ -243,7 +245,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
         />
       )}
       {dialog?.type === 'addEventDevice' && (
-        <AddEventDialog app={app} onConfirm={(event) => app.addDeviceEvent(dialog.deviceId, event)} onClose={closeDialog} />
+        <AddEventDialog app={app} initialDate={dialog.date} onConfirm={(event) => app.addDeviceEvent(dialog.deviceId, event)} onClose={closeDialog} />
       )}
       {dialog?.type === 'addAnnouncement' && <AddAnnouncementDialog app={app} onClose={closeDialog} />}
       {dialog?.type === 'addNdiSource' && <AddNdiSourceDialog app={app} onClose={closeDialog} />}

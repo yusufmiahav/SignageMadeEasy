@@ -8,6 +8,12 @@ export interface UpdateResult {
   error: string | null;
 }
 
+/** Runs fn for every screen in parallel; resolves to how many failed (e.g. unreachable). */
+async function runForEach(list: Device[], fn: (d: Device) => Promise<unknown>): Promise<number> {
+  const results = await Promise.allSettled(list.map(fn));
+  return results.filter((r) => r.status === 'rejected').length;
+}
+
 export function useAppState() {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -737,14 +743,51 @@ export function useAppState() {
   // prompt without each needing its own window.confirm.
   const restartDevice = useCallback(async (device: Device) => {
     if (!window.confirm(`Reboot ${device.name}? The screen will go black for a minute or so while it comes back up.`)) return;
-    await api.restartDevice(device.id);
-    showToast(`Rebooting ${device.name}…`);
+    try {
+      await api.restartDevice(device.id);
+      showToast(`Rebooting ${device.name}…`);
+    } catch {
+      // Previously an unreachable screen made this fail silently (unhandled rejection).
+      showToast(`Couldn't reach ${device.name} — is it online?`);
+    }
   }, [showToast]);
 
   const flashDevice = useCallback(async (device: Device) => {
-    await api.flashDevice(device.id);
-    showToast(`Identifying ${device.name}…`);
+    try {
+      await api.flashDevice(device.id);
+      showToast(`Identifying ${device.name}…`);
+    } catch {
+      showToast(`Couldn't reach ${device.name} — is it online?`);
+    }
   }, [showToast]);
+
+  // ---- Batch actions on several screens at once (Home's select mode) ----
+  // Each asks once for the whole selection and reports one summary toast instead
+  // of one prompt/toast per screen.
+  const identifyDevices = useCallback(async (list: Device[]) => {
+    const failed = await runForEach(list, (d) => api.flashDevice(d.id));
+    showToast(failed ? `Identifying ${list.length - failed} of ${list.length} — ${failed} unreachable` : `Identifying ${list.length} screens…`);
+  }, [showToast]);
+
+  const restartDevices = useCallback(async (list: Device[]) => {
+    if (!window.confirm(`Reboot ${list.length} screen${list.length === 1 ? '' : 's'}? Each goes black for a minute or so while it comes back up.`)) return;
+    const failed = await runForEach(list, (d) => api.restartDevice(d.id));
+    showToast(failed ? `Rebooting ${list.length - failed} of ${list.length} — ${failed} unreachable` : `Rebooting ${list.length} screens…`);
+  }, [showToast]);
+
+  const moveDevices = useCallback(async (ids: string[], groupId: string | null) => {
+    await Promise.all(ids.map((id) => api.moveDevice(id, groupId)));
+    await refreshDevices();
+    showToast(`Moved ${ids.length} screen${ids.length === 1 ? '' : 's'}`);
+  }, [refreshDevices, showToast]);
+
+  const removeDevices = useCallback(async (ids: string[]) => {
+    if (!window.confirm(`Remove ${ids.length} screen${ids.length === 1 ? '' : 's'}? They will be unpaired from the hub and go back to showing their pairing code.`)) return false;
+    await Promise.all(ids.map((id) => api.removeDevice(id)));
+    await refreshDevices();
+    showToast(`Removed ${ids.length} screen${ids.length === 1 ? '' : 's'}`);
+    return true;
+  }, [refreshDevices, showToast]);
 
   // Just a passthrough for the preview dialog — no app state to refresh, same
   // reasoning as listNdiSources above.
@@ -929,6 +972,10 @@ export function useAppState() {
     reorderLibrary,
     setLibraryItemTags,
     setLibraryItemFolder,
+    identifyDevices,
+    restartDevices,
+    moveDevices,
+    removeDevices,
     removeLibraryItem,
     removeLibraryItems,
     addFolder,

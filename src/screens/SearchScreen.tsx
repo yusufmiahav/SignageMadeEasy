@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from '../components/icons/Icon';
+import { Menu } from '../components/Menu';
 import type { AppState } from '../hooks/useAppState';
 import type { Device } from '../api/types';
 import { forcedPlaylistLabel } from '../api/resolve';
@@ -7,7 +8,7 @@ import { forcedPlaylistLabel } from '../api/resolve';
 interface SearchScreenProps {
   app: AppState;
   onOpenDevicePreview: (device: Device) => void;
-  /** A grouped screen's own forced content/blackout overrides its group's (same as DeviceCard on Home) — these apply regardless of groupId. */
+  /** A grouped screen's own forced content/blackout overrides its group's (same as DeviceRow on Home) — these apply regardless of groupId. */
   onForceContentForDevice: (deviceId: string) => void;
   onOpenBlackoutForDevice: (deviceId: string) => void;
   /** Same two actions, applied to every checked result at once — see the selection toolbar below. */
@@ -129,10 +130,7 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
               const jumpTarget = device.groupId ? `group-${device.groupId}` : `device-${device.id}`;
               const forced = device.forcedPlaylist.length > 0;
               return (
-                <div
-                  key={device.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderTop: '1px solid var(--color-divider)', flexWrap: 'wrap' }}
-                >
+                <div key={device.id} className="search-row">
                   <input type="checkbox" checked={selected.has(device.id)} onChange={() => toggleSelected(device.id)} style={{ flexShrink: 0 }} />
                   <span className={`status-dot ${device.status}`} style={{ flexShrink: 0 }} />
                   {/* Clicking the name/location jumps to this screen's full card (standalone)
@@ -149,12 +147,12 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                     <span style={{ minWidth: 0, overflow: 'hidden' }}>
                       <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{device.name}</span>
                       <span className="text-muted" style={{ display: 'block', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {locationLabel(device, groups, locations)}
+                        {locationLabel(device, groups, locations)}<span className="search-row-ip-inline"> · {device.ip}</span>
                       </span>
                     </span>
                   </button>
                   <a
-                    className="tag tag-neutral"
+                    className="tag tag-neutral search-row-ip"
                     style={{ textDecoration: 'none', flexShrink: 0 }}
                     href={`http://${device.ip}:8088/network-setup.html`}
                     target="_blank"
@@ -163,63 +161,29 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                   >
                     {device.ip}
                   </a>
-                  {device.mac && <span className="tag tag-neutral" style={{ flexShrink: 0 }}>{device.mac}</span>}
-                  <span className="tag tag-neutral" style={{ flexShrink: 0 }}>{device.status === 'online' ? 'Online' : 'Offline'}</span>
-                  {/* A grouped screen's own forced content/blackout overrides its group's
-                      (same as DeviceCard on Home) — shown for every screen, standalone or
-                      grouped. "Open" below is still the fast path to the whole group's
-                      own controls when that's what's wanted instead. */}
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                    {device.blackout ? (
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDeviceBlackout(device.id, false)} title="Stop blackout">
-                        Blacked out · Stop
-                      </button>
-                    ) : (
-                      <button type="button" className="btn btn-secondary btn-sm btn-danger-text" title="Blackout this screen" onClick={() => onOpenBlackoutForDevice(device.id)}>
-                        <Icon name="moon" size={14} /> Blackout
-                      </button>
-                    )}
-                    {forced ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          
-                          onClick={() => onForceContentForDevice(device.id)}
-                          title={`Edit forced content: ${forcedPlaylistLabel(device.forcedPlaylist, libraryById)}`}
-                        >
-                          Change override
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          
-                          onClick={() => setDeviceForcedPlaylist(device.id, [])}
-                          title={`Stop forcing: ${forcedPlaylistLabel(device.forcedPlaylist, libraryById)}`}
-                        >
-                          Stop
-                        </button>
-                      </>
-                    ) : (
-                      <button type="button" className="btn btn-secondary btn-sm" title="Force content on this screen" onClick={() => onForceContentForDevice(device.id)}>
-                        <Icon name="monitor" size={14} /> Show content
-                      </button>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn-ghost btn-sm" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
-                      <Icon name="lightbulb" size={14} /> Identify
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
-                      <Icon name="eye" size={14} /> Preview
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" title="Reboot this screen" onClick={() => void restartDevice(device)}>
-                      <Icon name="restart" size={14} /> Restart
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" title={device.groupId ? "Open this screen's group on Home" : 'Open this screen on Home'} onClick={() => onJumpToHome(jumpTarget)}>
-                      <Icon name="chevronRight" size={14} /> Open
-                    </button>
-                  </div>
+                  {device.mac && <span className="tag tag-neutral search-row-ip" style={{ flexShrink: 0 }}>{device.mac}</span>}
+                  <span className={`status-pill search-row-status ${device.status === 'online' ? 'is-online' : 'is-offline'}`} style={{ flexShrink: 0 }}>{device.status === 'online' ? 'Online' : 'Offline'}</span>
+                  {device.blackout && <span className="tag tag-warning" style={{ flexShrink: 0 }}>Blackout</span>}
+                  {forced && <span className="tag tag-accent" style={{ flexShrink: 0 }} title={forcedPlaylistLabel(device.forcedPlaylist, libraryById)}>Override</span>}
+                  <Menu
+                    label={`Actions for ${device.name}`}
+                    compact
+                    entries={[
+                      { label: 'Open on Home', icon: 'chevronRight', onSelect: () => onJumpToHome(jumpTarget) },
+                      { label: 'Preview what\'s on screen', icon: 'eye', onSelect: () => onOpenDevicePreview(device) },
+                      { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => void flashDevice(device) },
+                      'divider',
+                      forced
+                        ? { label: 'Change overriding content…', icon: 'monitor', onSelect: () => onForceContentForDevice(device.id) }
+                        : { label: 'Show content…', icon: 'monitor', onSelect: () => onForceContentForDevice(device.id) },
+                      forced ? { label: 'Stop override', icon: 'x', onSelect: () => void setDeviceForcedPlaylist(device.id, []) } : null,
+                      device.blackout
+                        ? { label: 'End blackout', icon: 'moon', onSelect: () => void setDeviceBlackout(device.id, false) }
+                        : { label: 'Blackout…', icon: 'moon', danger: true, onSelect: () => onOpenBlackoutForDevice(device.id) },
+                      'divider',
+                      { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevice(device) },
+                    ]}
+                  />
                 </div>
               );
             })}

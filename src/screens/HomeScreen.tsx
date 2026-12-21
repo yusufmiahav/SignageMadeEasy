@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
-import { DeviceCard } from '../components/DeviceCard';
+import { DeviceRow } from '../components/DeviceRow';
+import { Menu, type MenuEntry } from '../components/Menu';
 import type { AppState } from '../hooks/useAppState';
 import { activeAnnouncementId, activeContentIds, forcedPlaylistLabel, nowPlayingItemForDevice, nowPlayingNameForDevice, nowPlayingItemForDeviceInGroup, nowPlayingNameForDeviceInGroup } from '../api/resolve';
 import type { Device, Group, LibraryItem } from '../api/types';
@@ -21,6 +22,9 @@ interface HomeScreenProps {
   onForceContentForDevice: (deviceId: string) => void;
   onForceAnnouncementForDevice: (deviceId: string) => void;
   onOpenBlackoutForDevice: (deviceId: string) => void;
+  /** Batch versions for Home's select mode — open the same dialogs as Search's bulk actions. */
+  onForceContentForDevices: (deviceIds: string[]) => void;
+  onOpenBlackoutForDevices: (deviceIds: string[]) => void;
   onMoveDevice: (device: Device) => void;
   onPairSecondOutput: (device: Device) => void;
   onPickAnnouncement: (device: Device) => void;
@@ -30,7 +34,7 @@ interface HomeScreenProps {
   /**
    * DOM id to scroll to on mount/change — `device-<id>` or `group-<id>`, set when
    * arriving here via the Search screen's "jump to it" action (see
-   * SearchScreen.tsx's onJumpToHome). Every group section and DeviceCard carries
+   * SearchScreen.tsx's onJumpToHome). Every group section and DeviceRow carries
    * a matching id regardless of which Location/grouping bucket it's rendered
    * under, since this screen renders all of them unconditionally (no tabs to
    * switch into first). Null the rest of the time.
@@ -38,6 +42,19 @@ interface HomeScreenProps {
   scrollTarget?: string | null;
   /** Called once the scroll above actually happens, so App.tsx can clear scrollTarget — otherwise navigating back to Search and jumping to the same screen again wouldn't re-trigger the effect (same value, no change to react to). */
   onScrollTargetHandled?: () => void;
+}
+
+type StatusFilter = 'all' | 'online' | 'offline';
+const FILTER_KEY = 'signagemadeeasy.homeFilter';
+
+function initialFilter(): StatusFilter {
+  try {
+    const v = localStorage.getItem(FILTER_KEY);
+    if (v === 'online' || v === 'offline') return v;
+  } catch {
+    // storage unavailable — default below
+  }
+  return 'all';
 }
 
 export function HomeScreen({
@@ -54,6 +71,8 @@ export function HomeScreen({
   onForceContentForDevice,
   onForceAnnouncementForDevice,
   onOpenBlackoutForDevice,
+  onForceContentForDevices,
+  onOpenBlackoutForDevices,
   onMoveDevice,
   onPairSecondOutput,
   onPickAnnouncement,
@@ -71,34 +90,43 @@ export function HomeScreen({
 
   const {
     groups, devices, locations, library, renameDevice, flashDevice, restartDevice, removeDevice, toggleDeviceAnnouncement, setDeviceVideoQuality,
-    setForcedPlaylist, setForcedAnnouncement, setGroupBlackout, reorderGroups, setDeviceForcedPlaylist, setDeviceBlackout, clearUsbOverride,
-    blackoutAllActive, blackoutAllScreens,
+    setForcedPlaylist, setForcedAnnouncement, setGroupBlackout, reorderGroups, reorderDevices, setDeviceForcedPlaylist, setDeviceBlackout, clearUsbOverride,
+    blackoutAllActive, blackoutAllScreens, moveDevice, moveDevices, removeDevices, identifyDevices, restartDevices, forceContentForDevices, blackoutForDevices,
   } = app;
+
+  const [filter, setFilterState] = useState<StatusFilter>(initialFilter);
+  const setFilter = (f: StatusFilter) => {
+    setFilterState(f);
+    try { localStorage.setItem(FILTER_KEY, f); } catch { /* best effort */ }
+  };
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
   const libraryById = new Map(library.map((item) => [item.id, item]));
-  // "Pair second output" (DeviceCard) only makes sense on output 1 of a unit that
-  // actually reports dual-output hardware, and only until its sibling exists — once
-  // paired, the second output is just another Device row (same ip, outputIndex 2)
-  // with its own card, not a special case of this one's.
   const hasSecondOutput = (device: Device) => devices.some((d) => d.ip === device.ip && d.outputIndex === 2);
-  // A locationId pointing at a Location that no longer exists (e.g. a hand-edited or
-  // partial backup import) is treated the same as no locationId at all — otherwise a
-  // group/device like that would render in neither its (nonexistent) Location's
-  // section nor this top-level bucket, silently disappearing from view entirely.
+  // A locationId pointing at a Location that no longer exists is treated like none,
+  // so such a group/screen still shows up in the top-level lists below.
   const locationIds = new Set(locations.map((l) => l.id));
   const isUnfiled = (locationId: string | null) => !locationId || !locationIds.has(locationId);
-  // Groups filed under a Location render inside that Location's own section below;
-  // these are the ones left over — either genuinely standalone or waiting to be filed.
-  const topLevelGroups = groups.filter((g) => isUnfiled(g.locationId));
-  // Same split for standalone screens: one filed under a Location shows in that
-  // Location's section instead of this fully-unassigned bucket.
-  const fullyUnassignedDevices = devices.filter((d) => !d.groupId && isUnfiled(d.locationId));
   const isEmpty = locations.length === 0 && groups.length === 0 && devices.length === 0;
 
-  // `reorderGroups`/the backend's sortOrder is one global sequence, not scoped per
-  // Location — so "moving" a group within its own section (a Location's groups, or
-  // the top-level list) means finding where its two on-screen neighbors sit in the
-  // GLOBAL groups array and swapping just those two positions, then sending the
-  // complete reordered list back.
+  const onlineCount = devices.filter((d) => d.status === 'online').length;
+  const matches = (d: Device) => filter === 'all' || (filter === 'online' ? d.status === 'online' : d.status !== 'online');
+  const visibleDevices = devices.filter(matches);
+  // Selection only ever applies to what's on screen — switching the filter drops
+  // anything that's now hidden, so a batch action never hits a screen you can't see.
+  const selectedDevices = visibleDevices.filter((d) => selected.has(d.id));
+
+  const toggleSelect = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
+  const selectedIds = selectedDevices.map((d) => d.id);
+
+  // Groups: the backend keeps one global sortOrder, so moving within a section swaps
+  // the two neighbours' positions in the global list.
   const moveGroupInScope = (scopeGroups: Group[], groupId: string, direction: -1 | 1) => {
     const idx = scopeGroups.findIndex((g) => g.id === groupId);
     const target = idx + direction;
@@ -110,214 +138,217 @@ export function HomeScreen({
     void reorderGroups(fullIds);
   };
 
-  const renderGroupSection = (group: Group, scopeGroups: Group[]) => {
-    const index = scopeGroups.findIndex((g) => g.id === group.id);
-    const groupDevices = devices.filter((d) => d.groupId === group.id);
-    const active = activeContentIds(group);
-    const forcedLabel = forcedPlaylistLabel(group.forcedPlaylist, libraryById);
-    const activeAnnId = activeAnnouncementId(group);
-    const activeAnnouncement = activeAnnId ? libraryById.get(activeAnnId) : undefined;
+  // Screens: reorderDevices takes the complete ordered list of one scope (a group's
+  // screens, or one standalone list) — same contract Settings uses.
+  const moveDeviceInScope = (scope: Device[], deviceId: string, direction: -1 | 1) => {
+    const idx = scope.findIndex((d) => d.id === deviceId);
+    const target = idx + direction;
+    if (idx < 0 || target < 0 || target >= scope.length) return;
+    const ids = scope.map((d) => d.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    void reorderDevices(ids);
+  };
+
+  const renderRows = (scope: Device[], group?: Group) => {
+    const shown = scope.filter(matches);
+    if (shown.length === 0) return null;
     return (
-      // Stable anchor the Search screen scrolls to when jumping here — see
-      // SearchScreen.tsx's onJumpToHome and this screen's own scrollTarget effect.
-      <div key={group.id} id={`group-${group.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <div className="reorder-arrows">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                aria-label={`Move ${group.name} up`}
-                disabled={index === 0}
-                onClick={() => moveGroupInScope(scopeGroups, group.id, -1)}
-                style={{ opacity: index === 0 ? 0.3 : 1 }}
-              >
-                <Icon name="chevronUp" size={14} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                aria-label={`Move ${group.name} down`}
-                disabled={index === scopeGroups.length - 1}
-                onClick={() => moveGroupInScope(scopeGroups, group.id, 1)}
-                style={{ opacity: index === scopeGroups.length - 1 ? 0.3 : 1 }}
-              >
-                <Icon name="chevronDown" size={14} />
-              </button>
-            </div>
-            <h2 style={{ margin: 0, fontSize: 15 }}>{group.name}</h2>
-            <span className="tag tag-neutral">{groupDevices.length} screen{groupDevices.length === 1 ? '' : 's'}</span>
-            {/* Every screen here shows this regardless of its own manual toggle — see
-                activeAnnouncementId's priority order — so it'd be misleading to leave
-                each DeviceCard's own toggle looking "off" with no explanation here. */}
-            {activeAnnouncement && <span className="tag tag-accent">Announcement: {activeAnnouncement.name}</span>}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {group.blackout ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="tag tag-warning">Blacked out</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setGroupBlackout(group.id, false)}>
-                  Stop
-                </button>
-              </div>
-            ) : (
-              <button type="button" className="btn btn-secondary btn-sm btn-danger-text" onClick={() => onOpenBlackout(group.id)}>
-                <Icon name="moon" size={14} /> Blackout
-              </button>
-            )}
-            {active.kind === 'forced' ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="tag tag-accent">Showing: {forcedLabel}</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceContent(group.id)}>
-                  Edit
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForcedPlaylist(group.id, [])}>
-                  Stop
-                </button>
-              </div>
-            ) : (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceContent(group.id)}>
-                <Icon name="monitor" size={14} /> Show content
-              </button>
-            )}
-            {group.forcedAnnouncementId ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="tag tag-accent">Announcement: {libraryById.get(group.forcedAnnouncementId)?.name ?? '—'}</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForcedAnnouncement(group.id, null)}>
-                  Stop
-                </button>
-              </div>
-            ) : (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceAnnouncement(group.id)}>
-                <Icon name="messageCircle" size={14} /> Show announcement
-              </button>
-            )}
-          </div>
-        </div>
-        <hr className="hr" style={{ margin: 0 }} />
-        {groupDevices.length === 0 ? (
-          <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>No screens in this group yet.</p>
-        ) : (
-          <div className="device-grid">
-            {groupDevices.map((device) => (
-              <DeviceCard
-                key={device.id}
-                device={device}
-                nowPlaying={nowPlayingNameForDeviceInGroup(device, group, libraryById)}
-                nowPlayingItem={nowPlayingItemForDeviceInGroup(device, group, libraryById)}
-                announcement={device.announcementId ? libraryById.get(device.announcementId) : undefined}
-                onRename={renameDevice}
-                onFlash={flashDevice}
-                onRestart={restartDevice}
-                onMove={onMoveDevice}
-                onPairSecondOutput={onPairSecondOutput}
-                hasSecondOutput={hasSecondOutput(device)}
-                onRemove={removeDevice}
-                onPickAnnouncement={onPickAnnouncement}
-                onToggleAnnouncement={toggleDeviceAnnouncement}
-                onSetVideoQuality={setDeviceVideoQuality}
-                onPreview={onPreviewContent}
-                advancedInfo={advancedDeviceInfo}
-                hideAnnouncementRow={hideAnnouncementRow}
-                forcedContentName={device.forcedPlaylist.length > 0 ? forcedPlaylistLabel(device.forcedPlaylist, libraryById) : undefined}
-                onForceContent={onForceContentForDevice}
-                onForceAnnouncement={onForceAnnouncementForDevice}
-                onOpenBlackout={onOpenBlackoutForDevice}
-                onStopForcedContent={(id) => setDeviceForcedPlaylist(id, [])}
-                onStopBlackout={(id) => setDeviceBlackout(id, false)}
-                onClearUsbOverride={clearUsbOverride}
-              />
-            ))}
-          </div>
-        )}
+      <div className="device-list">
+        {shown.map((device) => {
+          const idx = scope.findIndex((d) => d.id === device.id);
+          return (
+            <DeviceRow
+              key={device.id}
+              device={device}
+              nowPlaying={group ? nowPlayingNameForDeviceInGroup(device, group, libraryById) : nowPlayingNameForDevice(device, libraryById)}
+              nowPlayingItem={group ? nowPlayingItemForDeviceInGroup(device, group, libraryById) : nowPlayingItemForDevice(device, libraryById)}
+              announcement={device.announcementId ? libraryById.get(device.announcementId) : undefined}
+              groups={groups}
+              locations={locations}
+              selectMode={selectMode}
+              selected={selected.has(device.id)}
+              onToggleSelect={toggleSelect}
+              canMoveUp={idx > 0}
+              canMoveDown={idx < scope.length - 1}
+              onMoveUp={() => moveDeviceInScope(scope, device.id, -1)}
+              onMoveDown={() => moveDeviceInScope(scope, device.id, 1)}
+              onChangeGroup={(id, groupId) => void moveDevice(id, groupId)}
+              onRename={renameDevice}
+              onFlash={(d) => void flashDevice(d)}
+              onRestart={(d) => void restartDevice(d)}
+              onMove={onMoveDevice}
+              onPairSecondOutput={onPairSecondOutput}
+              hasSecondOutput={hasSecondOutput(device)}
+              onRemove={(id) => void removeDevice(id)}
+              onPickAnnouncement={onPickAnnouncement}
+              onToggleAnnouncement={toggleDeviceAnnouncement}
+              onSetVideoQuality={setDeviceVideoQuality}
+              onPreview={onPreviewContent}
+              advancedInfo={advancedDeviceInfo}
+              hideAnnouncementRow={hideAnnouncementRow}
+              forcedContentName={device.forcedPlaylist.length > 0 ? forcedPlaylistLabel(device.forcedPlaylist, libraryById) : undefined}
+              onForceContent={onForceContentForDevice}
+              onForceAnnouncement={onForceAnnouncementForDevice}
+              onOpenBlackout={onOpenBlackoutForDevice}
+              onStopForcedContent={(id) => void setDeviceForcedPlaylist(id, [])}
+              onStopBlackout={(id) => void setDeviceBlackout(id, false)}
+              onClearUsbOverride={clearUsbOverride}
+            />
+          );
+        })}
       </div>
     );
   };
 
-  const renderDeviceGrid = (deviceList: Device[]) => (
-    <div className="device-grid">
-      {deviceList.map((device) => (
-        <DeviceCard
-          key={device.id}
-          device={device}
-          nowPlaying={nowPlayingNameForDevice(device, libraryById)}
-          nowPlayingItem={nowPlayingItemForDevice(device, libraryById)}
-          announcement={device.announcementId ? libraryById.get(device.announcementId) : undefined}
-          onRename={renameDevice}
-          onFlash={flashDevice}
-          onRestart={restartDevice}
-          onMove={onMoveDevice}
-          onPairSecondOutput={onPairSecondOutput}
-          hasSecondOutput={hasSecondOutput(device)}
-          onRemove={removeDevice}
-          onPickAnnouncement={onPickAnnouncement}
-          onToggleAnnouncement={toggleDeviceAnnouncement}
-          onSetVideoQuality={setDeviceVideoQuality}
-          onPreview={onPreviewContent}
-          advancedInfo={advancedDeviceInfo}
-          hideAnnouncementRow={hideAnnouncementRow}
-          forcedContentName={device.forcedPlaylist.length > 0 ? forcedPlaylistLabel(device.forcedPlaylist, libraryById) : undefined}
-          onForceContent={onForceContentForDevice}
-          onForceAnnouncement={onForceAnnouncementForDevice}
-          onOpenBlackout={onOpenBlackoutForDevice}
-          onStopForcedContent={(id) => setDeviceForcedPlaylist(id, [])}
-          onStopBlackout={(id) => setDeviceBlackout(id, false)}
-          onClearUsbOverride={clearUsbOverride}
-        />
-      ))}
-    </div>
-  );
+  const renderGroupSection = (group: Group, scopeGroups: Group[]) => {
+    const index = scopeGroups.findIndex((g) => g.id === group.id);
+    const groupDevices = devices.filter((d) => d.groupId === group.id);
+    if (filter !== 'all' && !groupDevices.some(matches)) return null;
+    const active = activeContentIds(group);
+    const forcedLabel = forcedPlaylistLabel(group.forcedPlaylist, libraryById);
+    const activeAnnId = activeAnnouncementId(group);
+    const activeAnnouncement = activeAnnId ? libraryById.get(activeAnnId) : undefined;
+    const groupOnline = groupDevices.filter((d) => d.status === 'online').length;
+    const rows = renderRows(groupDevices, group);
+    return (
+      <section key={group.id} id={`group-${group.id}`} className="group-section">
+        <div className="group-head">
+          <div className="reorder-arrows">
+            <button type="button" className="btn btn-ghost" aria-label={`Move ${group.name} up`} title="Move group up" disabled={index === 0} onClick={() => moveGroupInScope(scopeGroups, group.id, -1)}>
+              <Icon name="chevronUp" size={14} />
+            </button>
+            <button type="button" className="btn btn-ghost" aria-label={`Move ${group.name} down`} title="Move group down" disabled={index === scopeGroups.length - 1} onClick={() => moveGroupInScope(scopeGroups, group.id, 1)}>
+              <Icon name="chevronDown" size={14} />
+            </button>
+          </div>
+          <div className="group-head-title">
+            <h3>{group.name}</h3>
+            <span className="group-head-count">{groupOnline}/{groupDevices.length} online</span>
+            {group.blackout && <span className="tag tag-warning">Blackout</span>}
+            {active.kind === 'forced' && <span className="tag tag-accent" title={forcedLabel}>Override: {forcedLabel}</span>}
+            {active.kind === 'event' && <span className="tag tag-neutral">Event: {active.label}</span>}
+            {activeAnnouncement && <span className="tag tag-accent">Announcement: {activeAnnouncement.name}</span>}
+          </div>
+          <Menu
+            label={`${group.name} actions`}
+            compact
+            entries={[
+              { heading: 'Every screen in this group' },
+              active.kind === 'forced'
+                ? { label: 'Change overriding content…', icon: 'monitor', onSelect: () => onForceContent(group.id) }
+                : { label: 'Show content…', icon: 'monitor', onSelect: () => onForceContent(group.id) },
+              active.kind === 'forced' ? { label: 'Stop override', icon: 'x', onSelect: () => void setForcedPlaylist(group.id, []) } : null,
+              group.forcedAnnouncementId
+                ? { label: 'Stop announcement', icon: 'x', onSelect: () => void setForcedAnnouncement(group.id, null) }
+                : { label: 'Show announcement…', icon: 'messageCircle', onSelect: () => onForceAnnouncement(group.id) },
+              group.blackout
+                ? { label: 'End blackout', icon: 'moon', onSelect: () => void setGroupBlackout(group.id, false) }
+                : { label: 'Blackout…', icon: 'moon', danger: true, onSelect: () => onOpenBlackout(group.id) },
+              'divider',
+              {
+                label: 'Select these screens', icon: 'check',
+                onSelect: () => { setSelectMode(true); setSelected(new Set(groupDevices.filter(matches).map((d) => d.id))); },
+                disabled: groupDevices.length === 0,
+              },
+            ]}
+          />
+        </div>
+        {rows ?? <p className="text-muted group-empty">No screens in this group yet — pick this group from a screen's group menu to add it.</p>}
+      </section>
+    );
+  };
+
+  const renderStandalone = (list: Device[], title: string) => {
+    if (list.length === 0 || (filter !== 'all' && !list.some(matches))) return null;
+    return (
+      <section className="group-section">
+        <div className="group-head">
+          <div className="group-head-title">
+            <h3>{title}</h3>
+            <span className="group-head-count">{list.filter((d) => d.status === 'online').length}/{list.length} online</span>
+          </div>
+        </div>
+        {renderRows(list)}
+      </section>
+    );
+  };
+
+  const batchEntries: MenuEntry[] = [
+    { label: 'Show content…', icon: 'monitor', onSelect: () => onForceContentForDevices(selectedIds) },
+    { label: 'Stop override', icon: 'x', onSelect: () => void forceContentForDevices(selectedIds, []), disabled: !selectedDevices.some((d) => d.forcedPlaylist.length > 0) },
+    { label: 'Blackout…', icon: 'moon', danger: true, onSelect: () => onOpenBlackoutForDevices(selectedIds) },
+    { label: 'End blackout', icon: 'moon', onSelect: () => void blackoutForDevices(selectedIds, false), disabled: !selectedDevices.some((d) => d.blackout) },
+    'divider',
+    { label: 'Identify (blink)', icon: 'lightbulb', onSelect: () => void identifyDevices(selectedDevices) },
+    { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevices(selectedDevices) },
+    'divider',
+    { label: `Remove ${selectedIds.length} screen${selectedIds.length === 1 ? '' : 's'}…`, icon: 'trash', danger: true, onSelect: () => void removeDevices(selectedIds).then((ok) => { if (ok) exitSelect(); }) },
+  ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Screens</h1>
-
-      {/* Two clearly separated groups instead of one row of look-alike buttons:
-          fleet-wide overrides (affect what EVERY screen shows right now) vs.
-          setup actions (add things). Every button carries its own words on every
-          screen size — the old phone layout reduced these to bare icons. */}
-      <div className="toolbar-panels">
-        <section className="toolbar-panel" aria-labelledby="every-screen-heading">
-          <div className="toolbar-panel-head">
-            <h2 id="every-screen-heading" className="toolbar-panel-title">Every screen</h2>
-            <span className="toolbar-panel-hint">Takes over all screens until you stop it</span>
-          </div>
-          <div className="action-grid">
-            <button type="button" className="btn btn-secondary btn-labelled" onClick={onForceContentAllScreens}>
-              <Icon name="monitor" size={16} /> Show content
-            </button>
-            <button type="button" className="btn btn-secondary btn-labelled" onClick={onForceAnnouncementAllScreens}>
-              <Icon name="messageCircle" size={16} /> Show announcement
-            </button>
-            {blackoutAllActive ? (
-              <button type="button" className="btn btn-primary btn-labelled" onClick={() => void blackoutAllScreens(false)}>
-                <Icon name="moon" size={16} /> End blackout
-              </button>
-            ) : (
-              <button type="button" className="btn btn-danger btn-labelled" onClick={onOpenBlackoutAllScreens}>
-                <Icon name="moon" size={16} /> Blackout all
-              </button>
-            )}
-          </div>
-        </section>
-        <section className="toolbar-panel" aria-labelledby="setup-heading">
-          <div className="toolbar-panel-head">
-            <h2 id="setup-heading" className="toolbar-panel-title">Set up</h2>
-            <span className="toolbar-panel-hint">Locations hold groups; groups share one playlist</span>
-          </div>
-          <div className="action-grid">
-            <button type="button" className="btn btn-primary btn-labelled" onClick={onAddScreen}>
-              <Icon name="plus" size={16} /> Add screen
-            </button>
-            <button type="button" className="btn btn-secondary btn-labelled" onClick={() => onAddGroup(null)}>
-              <Icon name="grid" size={16} /> Add group
-            </button>
-            <button type="button" className="btn btn-secondary btn-labelled" onClick={onAddLocation}>
-              <Icon name="mapPin" size={16} /> Add location
-            </button>
-          </div>
-        </section>
+    <div className="home">
+      <div className="page-head">
+        <h1>Screens</h1>
+        <div className="page-head-actions">
+          <Menu
+            label="Every screen"
+            icon="monitor"
+            entries={[
+              { heading: 'Takes over all screens until stopped' },
+              { label: 'Show content…', icon: 'monitor', onSelect: onForceContentAllScreens },
+              { label: 'Show announcement…', icon: 'messageCircle', onSelect: onForceAnnouncementAllScreens },
+              blackoutAllActive
+                ? { label: 'End blackout', icon: 'moon', onSelect: () => void blackoutAllScreens(false) }
+                : { label: 'Blackout all screens…', icon: 'moon', danger: true, onSelect: onOpenBlackoutAllScreens },
+            ]}
+          />
+          <Menu
+            label="Add"
+            icon="plus"
+            buttonClassName="btn btn-primary"
+            entries={[
+              { label: 'Screen', icon: 'monitor', onSelect: onAddScreen },
+              { label: 'Group', icon: 'grid', hint: 'Screens in a group share one playlist and schedule', onSelect: () => onAddGroup(null) },
+              { label: 'Location', icon: 'mapPin', hint: 'A site or building that holds groups', onSelect: onAddLocation },
+            ]}
+          />
+        </div>
       </div>
+
+      {blackoutAllActive && (
+        <div className="security-banner" role="status">
+          <Icon name="moon" size={18} />
+          <div style={{ flex: 1 }}><strong>All screens are blacked out.</strong></div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void blackoutAllScreens(false)}>End blackout</button>
+        </div>
+      )}
+
+      {!isEmpty && (
+        <div className="filter-bar">
+          <div className="chip-group" role="radiogroup" aria-label="Show screens">
+            {([
+              ['all', 'All', devices.length],
+              ['online', 'Online', onlineCount],
+              ['offline', 'Offline', devices.length - onlineCount],
+            ] as const).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={filter === value}
+                className={`chip${filter === value ? ' is-active' : ''}`}
+                onClick={() => setFilter(value)}
+              >
+                {value !== 'all' && <span className={`status-dot ${value}`} />}
+                {label} <span className="chip-count">{count}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className={`chip${selectMode ? ' is-active' : ''}`} aria-pressed={selectMode} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
+            <Icon name={selectMode ? 'x' : 'check'} size={14} /> {selectMode ? 'Done' : 'Select'}
+          </button>
+        </div>
+      )}
 
       {isEmpty ? (
         <div className="empty-state">
@@ -325,65 +356,65 @@ export function HomeScreen({
           <p className="text-muted" style={{ margin: 0 }}>No screens, groups, or locations yet.</p>
           <button type="button" className="btn btn-primary" onClick={onAddScreen}>Add a screen</button>
         </div>
+      ) : visibleDevices.length === 0 && filter !== 'all' ? (
+        <p className="text-muted">No {filter} screens right now.</p>
       ) : (
         <>
           {locations.map((location) => {
             const locationGroups = groups.filter((g) => g.locationId === location.id);
             const locationDevices = devices.filter((d) => !d.groupId && d.locationId === location.id);
-            const locationEmpty = locationGroups.length === 0 && locationDevices.length === 0;
+            const sections = [
+              ...locationGroups.map((group) => renderGroupSection(group, locationGroups)),
+              renderStandalone(locationDevices, 'Screens without a group'),
+            ].filter(Boolean);
+            if (filter !== 'all' && sections.length === 0) return null;
+            const locDevices = devices.filter((d) => (d.groupId ? locationGroups.some((g) => g.id === d.groupId) : d.locationId === location.id));
             return (
-              <div
-                key={location.id}
-                style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 12, border: '1px solid var(--color-divider)', borderRadius: 'var(--radius-md)' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <Icon name="mapPin" size={16} style={{ opacity: 0.6, flexShrink: 0 }} />
-                  <h2 style={{ margin: 0, fontSize: 16 }}>{location.name}</h2>
-                  <span className="tag tag-neutral">
-                    {locationGroups.length} group{locationGroups.length === 1 ? '' : 's'} · {locationDevices.length} screen{locationDevices.length === 1 ? '' : 's'}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{ fontSize: 12, padding: '4px 8px', marginLeft: 'auto' }}
-                    onClick={() => onAddGroup(location.id)}
-                  >
-                    <Icon name="grid" size={13} /> Add group here
-                  </button>
+              <section key={location.id} className="location-section">
+                <div className="location-head">
+                  <Icon name="mapPin" size={15} />
+                  <h2>{location.name}</h2>
+                  <span className="group-head-count">{locationGroups.length} group{locationGroups.length === 1 ? '' : 's'} · {locDevices.length} screen{locDevices.length === 1 ? '' : 's'}</span>
+                  <Menu
+                    label={`${location.name} actions`}
+                    compact
+                    entries={[
+                      { label: 'Add group here', icon: 'grid', onSelect: () => onAddGroup(location.id) },
+                      { label: 'Select all screens here', icon: 'check', disabled: locDevices.length === 0, onSelect: () => { setSelectMode(true); setSelected(new Set(locDevices.filter(matches).map((d) => d.id))); } },
+                    ]}
+                  />
                 </div>
-                {locationEmpty ? (
-                  <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>No groups or screens in this location yet.</p>
-                ) : (
-                  <>
-                    {locationGroups.map((group) => renderGroupSection(group, locationGroups))}
-                    {locationDevices.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <h3 style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>Standalone screens</h3>
-                          <span className="tag tag-neutral">{locationDevices.length} screen{locationDevices.length === 1 ? '' : 's'}</span>
-                        </div>
-                        {renderDeviceGrid(locationDevices)}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+                {sections.length > 0 ? sections : <p className="text-muted group-empty">No groups or screens in this location yet.</p>}
+              </section>
             );
           })}
-
-          {topLevelGroups.map((group) => renderGroupSection(group, topLevelGroups))}
-
-          {fullyUnassignedDevices.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: 15 }}>Screens without a group</h2>
-                <span className="tag tag-neutral">{fullyUnassignedDevices.length} screen{fullyUnassignedDevices.length === 1 ? '' : 's'}</span>
-              </div>
-              <hr className="hr" style={{ margin: 0 }} />
-              {renderDeviceGrid(fullyUnassignedDevices)}
-            </div>
-          )}
+          {groups.filter((g) => isUnfiled(g.locationId)).map((group, _i, arr) => renderGroupSection(group, arr))}
+          {renderStandalone(devices.filter((d) => !d.groupId && isUnfiled(d.locationId)), 'Screens without a group or location')}
         </>
+      )}
+
+      {selectMode && (
+        <div className="batch-bar" role="region" aria-label="Batch actions">
+          <span className="batch-count"><strong>{selectedIds.length}</strong> selected</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleDevices.map((d) => d.id)))}>All {filter === 'all' ? '' : filter}</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={selectedIds.length === 0} onClick={() => setSelected(new Set())}>None</button>
+          <select
+            className="input batch-move"
+            aria-label="Move selected screens to group"
+            value=""
+            disabled={selectedIds.length === 0}
+            onChange={(e) => { if (e.target.value) void moveDevices(selectedIds, e.target.value === '__none' ? null : e.target.value); }}
+          >
+            <option value="">Move to…</option>
+            <option value="__none">No group</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+          {selectedIds.length > 0 ? (
+            <Menu label="Actions" icon="zap" buttonClassName="btn btn-primary btn-sm" entries={batchEntries} />
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" disabled>Actions</button>
+          )}
+        </div>
       )}
     </div>
   );

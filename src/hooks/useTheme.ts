@@ -9,9 +9,11 @@ function initialTheme(): Theme {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === 'light' || stored === 'dark') return stored;
   } catch {
-    // localStorage unavailable (private mode, disabled) — fall through to system preference.
+    // localStorage unavailable (private mode, disabled) — fall through to the default.
   }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // Dark is the default (a control room / back-of-house tool, and easier on the eyes
+  // next to the screens themselves); Settings → Appearance switches to light.
+  return 'dark';
 }
 
 /**

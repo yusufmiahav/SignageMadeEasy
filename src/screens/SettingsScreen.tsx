@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
+import { Menu } from '../components/Menu';
 import type { AppState, UpdateResult } from '../hooks/useAppState';
 import type { Theme } from '../hooks/useTheme';
 import type { Backup, Device, Group, SavedHubNetwork, TapoScanResult } from '../api/types';
@@ -387,29 +388,30 @@ export function SettingsScreen({
             >
               <Icon name="chevronDown" size={13} />
             </button>
-            <div className="action-grid action-grid-tight" style={{ flexBasis: '100%' }}>
-            <button type="button" className="btn btn-ghost btn-sm" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
-              <Icon name="lightbulb" size={14} /> Identify
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
-              <Icon name="eye" size={14} /> Preview
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" title="Reboot this screen" onClick={() => void restartDevice(device)}>
-              <Icon name="restart" size={14} /> Restart
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" title="Update or re-provision this screen" onClick={() => onOpenDeviceUpdate(device)}>
-              <Icon name="download" size={14} /> Update
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" title="Attached Tapo smart plug: IP, power cycle, schedule" onClick={() => onOpenTapoPlug(device)}>
-              <Icon name="zap" size={14} /> Smart plug
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" title="Rename, or change this screen's saved IP address" onClick={() => startEdit(device.id, device.name, 'device', device.ip)}>
-              <Icon name="pencil" size={14} /> Edit
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={() => removeDevice(device.id)}>
-              <Icon name="trash" size={14} /> Remove
-            </button>
-            </div>
+            <select
+              className="input settings-row-group"
+              aria-label={`Group for ${device.name}`}
+              title="Group — screens in a group share one playlist and schedule"
+              value={device.groupId ?? ''}
+              onChange={(e) => void moveDevice(device.id, e.target.value || null)}
+            >
+              <option value="">No group</option>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+            <Menu
+              label={`More actions for ${device.name}`}
+              compact
+              entries={[
+                { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => void flashDevice(device) },
+                { label: 'Preview what\'s on screen', icon: 'eye', onSelect: () => onOpenDevicePreview(device) },
+                { label: 'Rename or change IP', icon: 'pencil', onSelect: () => startEdit(device.id, device.name, 'device', device.ip) },
+                { label: 'Smart plug…', icon: 'zap', hint: 'Attached Tapo smart plug: IP, power cycle, schedule', onSelect: () => onOpenTapoPlug(device) },
+                'divider',
+                { label: 'Update or re-provision…', icon: 'download', onSelect: () => onOpenDeviceUpdate(device) },
+                { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevice(device) },
+                { label: 'Remove screen…', icon: 'trash', danger: true, onSelect: () => void removeDevice(device.id) },
+              ]}
+            />
           </>
         )}
       </div>

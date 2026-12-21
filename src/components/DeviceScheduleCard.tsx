@@ -22,7 +22,7 @@ interface DeviceScheduleCardProps {
   device: Device;
   library: LibraryItem[];
   onOpenAddContent: (deviceId: string) => void;
-  onOpenAddEvent: (deviceId: string) => void;
+  onOpenAddEvent: (deviceId: string, date?: string) => void;
   onPreviewContent: (item: LibraryItem) => void;
 }
 
@@ -39,6 +39,7 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
   const [calMonthOffset, setCalMonthOffset] = useState(0);
   const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
   const [eventsExpanded, setEventsExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const effectiveDate = selectedCalDate ?? todayISO();
@@ -67,13 +68,19 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
 
   return (
     <div className="card" style={{ gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>{device.name}</div>
-          <div className="text-muted" style={{ fontSize: 11 }}>No group</div>
-        </div>
-        <span className={`tag ${todayTagClass}`} style={{ fontSize: 9 }}>{todayLabel}</span>
-      </div>
+      {/* Collapsed to one line by default: a location with several ungrouped screens
+          used to stack a full preview + calendar per screen, making this page huge. */}
+      <button type="button" className="schedule-card-toggle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+        <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} />
+        <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+          <span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{device.name}</span>
+          <span className="text-muted" style={{ display: 'block', fontSize: 12 }}>
+            No group · {defaultItems.length} item{defaultItems.length === 1 ? '' : 's'} · {device.events.length} event{device.events.length === 1 ? '' : 's'}
+          </span>
+        </span>
+        <span className={`tag ${todayTagClass}`} style={{ fontSize: 10 }}>{todayLabel}</span>
+      </button>
+      {expanded && (<>
 
       {todaysEvent && (
         <div className="dialog-warning">
@@ -148,7 +155,7 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h3 style={{ margin: 0, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>Events</h3>
           <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 6px' }} onClick={() => onOpenAddEvent(device.id)}>
-            + Add event
+            + Schedule media
           </button>
         </div>
 
@@ -157,6 +164,7 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
           monthOffset={calMonthOffset}
           selectedDate={effectiveDate}
           onSelectDate={setSelectedCalDate}
+          onActivateDate={(date) => onOpenAddEvent(device.id, date)}
           onPrevMonth={() => setCalMonthOffset((o) => o - 1)}
           onNextMonth={() => setCalMonthOffset((o) => o + 1)}
         />
@@ -166,6 +174,9 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
             <span style={{ fontSize: 13, fontWeight: 600 }}>{selectedDateLabel}</span>
             <span className={`tag ${selectedDayTagClass}`}>{dayInfo.label}</span>
           </div>
+          <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onOpenAddEvent(device.id, effectiveDate)}>
+            <Icon name="plus" size={14} /> Schedule media on this day
+          </button>
           {selectedDayItems.length === 0 ? (
             <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>Nothing scheduled.</p>
           ) : (
@@ -204,6 +215,7 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

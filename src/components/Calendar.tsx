@@ -17,11 +17,13 @@ interface CalendarProps {
   monthOffset: number;
   selectedDate: string;
   onSelectDate: (date: string) => void;
+  /** Tapping the already-selected day again — opens "schedule media on this day". */
+  onActivateDate?: (date: string) => void;
   onPrevMonth: () => void;
   onNextMonth: () => void;
 }
 
-export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onPrevMonth, onNextMonth }: CalendarProps) {
+export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onActivateDate, onPrevMonth, onNextMonth }: CalendarProps) {
   const now = new Date();
   const viewed = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
   const year = viewed.getFullYear();
@@ -34,8 +36,8 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onPr
   const cells: { day: number; dateStr: string; eventName: string }[] = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${pad2(month + 1)}-${pad2(d)}`;
-    const ev = events.find((e) => dateStr >= e.start && dateStr <= e.end);
-    cells.push({ day: d, dateStr, eventName: ev ? ev.name : '' });
+    const dayEvents = events.filter((e) => dateStr >= e.start && dateStr <= e.end);
+    cells.push({ day: d, dateStr, eventName: dayEvents.map((e) => e.name).join(', ') });
   }
 
   return (
@@ -60,11 +62,14 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onPr
           const isToday = cell.dateStr === todayStr;
           const isSelected = cell.dateStr === selectedDate;
           return (
-            <span
+            <button
+              type="button"
               key={cell.dateStr}
-              title={cell.eventName}
-              className="calendar-cell"
-              onClick={() => onSelectDate(cell.dateStr)}
+              title={cell.eventName || (isSelected && onActivateDate ? 'Tap again to schedule media on this day' : undefined)}
+              aria-label={`${cell.dateStr}${cell.eventName ? `, ${cell.eventName}` : ''}${isSelected ? ', selected' : ''}`}
+              aria-pressed={isSelected}
+              className={`calendar-cell${isSelected ? ' is-selected' : ''}`}
+              onClick={() => (isSelected && onActivateDate ? onActivateDate(cell.dateStr) : onSelectDate(cell.dateStr))}
               style={{
                 background: cell.eventName ? 'var(--color-accent-100)' : 'transparent',
                 color: cell.eventName ? 'var(--color-accent-800)' : 'var(--color-text)',
@@ -73,10 +78,14 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onPr
               }}
             >
               {cell.day}
-            </span>
+              {cell.eventName && <span className="calendar-dot" aria-hidden="true" />}
+            </button>
           );
         })}
       </div>
+      {onActivateDate && (
+        <p className="calendar-hint">Tap a day to see what's on · tap it again to schedule media for it</p>
+      )}
     </div>
   );
 }

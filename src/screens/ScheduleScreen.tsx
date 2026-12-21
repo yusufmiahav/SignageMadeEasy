@@ -21,9 +21,9 @@ function todayISO(): string {
 interface ScheduleScreenProps {
   app: AppState;
   onOpenAddContent: (groupId: string) => void;
-  onOpenAddEvent: (groupId: string) => void;
+  onOpenAddEvent: (groupId: string, date?: string) => void;
   onOpenAddContentDevice: (deviceId: string) => void;
-  onOpenAddEventDevice: (deviceId: string) => void;
+  onOpenAddEventDevice: (deviceId: string, date?: string) => void;
   onPreviewContent: (item: LibraryItem) => void;
 }
 
@@ -226,7 +226,7 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onOpenAd
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>Events</h2>
           <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 6px' }} onClick={() => onOpenAddEvent(selectedGroup.id)}>
-            + Add event
+            + Schedule media
           </button>
         </div>
 
@@ -235,6 +235,7 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onOpenAd
           monthOffset={calMonthOffset}
           selectedDate={effectiveDate}
           onSelectDate={setSelectedCalDate}
+          onActivateDate={(date) => onOpenAddEvent(selectedGroup.id, date)}
           onPrevMonth={() => setCalMonthOffset((o) => o - 1)}
           onNextMonth={() => setCalMonthOffset((o) => o + 1)}
         />
@@ -244,6 +245,9 @@ export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onOpenAd
             <span style={{ fontSize: 13, fontWeight: 600 }}>{selectedDateLabel}</span>
             <span className={`tag ${selectedDayTagClass}`}>{dayInfo.label}</span>
           </div>
+          <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onOpenAddEvent(selectedGroup.id, effectiveDate)}>
+            <Icon name="plus" size={14} /> Schedule media on this day
+          </button>
           {selectedDayItems.length === 0 ? (
             <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>Nothing scheduled.</p>
           ) : (
