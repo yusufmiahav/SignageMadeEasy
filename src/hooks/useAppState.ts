@@ -773,18 +773,65 @@ export function useAppState() {
   }, [showToast]);
 
   // ---- Batch actions on several screens at once (Home's select mode) ----
-  // Each asks once for the whole selection and reports one summary toast instead
-  // of one prompt/toast per screen.
+  // Confirmation happens in Home's BatchConfirmDialog (it lists every screen the
+  // action will hit), so these just run and report one summary toast instead of
+  // one toast per screen.
   const identifyDevices = useCallback(async (list: Device[]) => {
     const failed = await runForEach(list, (d) => api.flashDevice(d.id));
     showToast(failed ? `Identifying ${list.length - failed} of ${list.length} — ${failed} unreachable` : `Identifying ${list.length} screens…`);
   }, [showToast]);
 
   const restartDevices = useCallback(async (list: Device[]) => {
-    if (!window.confirm(`Reboot ${list.length} screen${list.length === 1 ? '' : 's'}? Each goes black for a minute or so while it comes back up.`)) return;
     const failed = await runForEach(list, (d) => api.restartDevice(d.id));
     showToast(failed ? `Rebooting ${list.length - failed} of ${list.length} — ${failed} unreachable` : `Rebooting ${list.length} screens…`);
   }, [showToast]);
+
+  const summary = (verb: string, total: number, failed: number, unit = 'unreachable') =>
+    failed ? `${verb} ${total - failed} of ${total} — ${failed} ${unit}` : `${verb} ${total} screen${total === 1 ? '' : 's'}…`;
+
+  const updateDevices = useCallback(async (list: Device[]) => {
+    const failed = await runForEach(list, (d) => api.updateDevice(d.id));
+    await Promise.all([refreshDevices(), refreshUpdateLog()]);
+    showToast(summary('Updating', list.length, failed, 'failed'));
+  }, [refreshDevices, refreshUpdateLog, showToast]);
+
+  const reprovisionDevices = useCallback(async (list: Device[]) => {
+    const failed = await runForEach(list, (d) => api.reprovisionDevice(d.id));
+    await Promise.all([refreshDevices(), refreshUpdateLog()]);
+    showToast(summary('Re-provisioning', list.length, failed, 'failed'));
+  }, [refreshDevices, refreshUpdateLog, showToast]);
+
+  const powerCycleDevices = useCallback(async (list: Device[]) => {
+    const failed = await runForEach(list, (d) => api.tapoPowerCycle(d.id));
+    showToast(summary('Power cycling', list.length, failed, 'failed'));
+  }, [showToast]);
+
+  const clearUsbOverrides = useCallback(async (list: Device[]) => {
+    const failed = await runForEach(list, (d) => api.clearUsbOverride(d.id));
+    await refreshDevices();
+    showToast(summary('Cleared USB override on', list.length, failed));
+  }, [refreshDevices, showToast]);
+
+  const setVideoQualityForDevices = useCallback(async (ids: string[], videoQuality: 'auto' | 'full') => {
+    await Promise.all(ids.map((id) => api.setDeviceVideoQuality(id, videoQuality)));
+    await refreshDevices();
+    showToast(`${videoQuality === 'full' ? 'Full resolution' : 'Optimised video'} set on ${ids.length} screen${ids.length === 1 ? '' : 's'}`);
+  }, [refreshDevices, showToast]);
+
+  /** One at a time, so two screens swapping addresses don't trip the hub's duplicate-IP check halfway. Resolves to the error messages of any that failed. */
+  const setDeviceIps = useCallback(async (changes: { device: Device; ip: string }[]) => {
+    const errors: string[] = [];
+    for (const { device, ip } of changes) {
+      try {
+        await api.setDeviceIp(device.id, ip);
+      } catch (err) {
+        errors.push(`${device.name}: ${err instanceof Error ? err.message : 'could not save'}`);
+      }
+    }
+    await refreshDevices();
+    showToast(errors.length ? `Saved ${changes.length - errors.length} of ${changes.length} IPs — ${errors.join('; ')}` : `Saved ${changes.length} IP address${changes.length === 1 ? '' : 'es'}`);
+    return errors;
+  }, [refreshDevices, showToast]);
 
   const moveDevices = useCallback(async (ids: string[], groupId: string | null) => {
     await Promise.all(ids.map(async (id) => {
@@ -796,7 +843,6 @@ export function useAppState() {
   }, [keepLocationOnUngroup, refreshDevices, showToast]);
 
   const removeDevices = useCallback(async (ids: string[]) => {
-    if (!window.confirm(`Remove ${ids.length} screen${ids.length === 1 ? '' : 's'}? They will be unpaired from the hub and go back to showing their pairing code.`)) return false;
     await Promise.all(ids.map((id) => api.removeDevice(id)));
     await refreshDevices();
     showToast(`Removed ${ids.length} screen${ids.length === 1 ? '' : 's'}`);
@@ -990,6 +1036,12 @@ export function useAppState() {
     restartDevices,
     moveDevices,
     removeDevices,
+    updateDevices,
+    reprovisionDevices,
+    powerCycleDevices,
+    clearUsbOverrides,
+    setVideoQualityForDevices,
+    setDeviceIps,
     removeLibraryItem,
     removeLibraryItems,
     addFolder,

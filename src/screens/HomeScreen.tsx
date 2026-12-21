@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
 import { DeviceRow, type DeviceView } from '../components/DeviceRow';
 import { Menu, type MenuEntry } from '../components/Menu';
+import { BatchConfirmDialog, type BatchConfirmDialogProps } from '../components/dialogs/BatchConfirmDialog';
+import { BatchEditIpDialog } from '../components/dialogs/BatchEditIpDialog';
 import type { AppState } from '../hooks/useAppState';
 import { activeAnnouncementId, activeContentIds, forcedPlaylistLabel, nowPlayingItemForDevice, nowPlayingNameForDevice, nowPlayingItemForDeviceInGroup, nowPlayingNameForDeviceInGroup } from '../api/resolve';
 import type { Device, Group, LibraryItem } from '../api/types';
@@ -108,7 +110,8 @@ export function HomeScreen({
   const {
     groups, devices, locations, library, renameDevice, flashDevice, restartDevice, removeDevice, toggleDeviceAnnouncement, setDeviceVideoQuality,
     setForcedPlaylist, setForcedAnnouncement, setGroupBlackout, reorderGroups, reorderDevices, setDeviceForcedPlaylist, setDeviceBlackout, clearUsbOverride,
-    blackoutAllActive, blackoutAllScreens, moveDevices, removeDevices, identifyDevices, restartDevices, forceContentForDevices, blackoutForDevices,
+    blackoutAllActive, blackoutAllScreens, moveDevices, removeDevices, identifyDevices, restartDevices,
+    updateDevices, reprovisionDevices, powerCycleDevices, clearUsbOverrides, setVideoQualityForDevices, setDeviceIps, forceContentForDevices, blackoutForDevices,
   } = app;
 
   const [filter, setFilterState] = useState<StatusFilter>(initialFilter);
@@ -124,6 +127,9 @@ export function HomeScreen({
   const currentView = VIEWS.find((v) => v.value === view) ?? VIEWS[0];
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Every batch action that changes or disrupts screens goes through this popup first.
+  const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
+  const [editingIps, setEditingIps] = useState<Device[] | null>(null);
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const hasSecondOutput = (device: Device) => devices.some((d) => d.ip === device.ip && d.outputIndex === 2);
@@ -295,16 +301,105 @@ export function HomeScreen({
     );
   };
 
+  const n = selectedDevices.length;
+  const screensWord = `${n} screen${n === 1 ? '' : 's'}`;
+  const ask = (p: Omit<BatchConfirmDialogProps, 'onClose' | 'devices'> & { devices?: Device[] }) =>
+    setPending({ devices: selectedDevices, ...p });
+  const withPlug = selectedDevices.filter((d) => d.tapoPlugIp);
+  const withUsb = selectedDevices.filter((d) => d.usbOverrideActive);
   const batchEntries: MenuEntry[] = [
+    { heading: 'What they show' },
     { label: 'Show content…', icon: 'monitor', onSelect: () => onForceContentForDevices(selectedIds) },
-    { label: 'Stop override', icon: 'x', onSelect: () => void forceContentForDevices(selectedIds, []), disabled: !selectedDevices.some((d) => d.forcedPlaylist.length > 0) },
+    {
+      label: 'Stop override…', icon: 'x', disabled: !selectedDevices.some((d) => d.forcedPlaylist.length > 0),
+      onSelect: () => ask({
+        title: 'Stop override?', confirmLabel: 'Stop override',
+        devices: selectedDevices.filter((d) => d.forcedPlaylist.length > 0),
+        message: 'These screens go back to their normal playlist and schedule.',
+        onConfirm: () => forceContentForDevices(selectedDevices.filter((d) => d.forcedPlaylist.length > 0).map((d) => d.id), []),
+      }),
+    },
     { label: 'Blackout…', icon: 'moon', danger: true, onSelect: () => onOpenBlackoutForDevices(selectedIds) },
-    { label: 'End blackout', icon: 'moon', onSelect: () => void blackoutForDevices(selectedIds, false), disabled: !selectedDevices.some((d) => d.blackout) },
+    {
+      label: 'End blackout…', icon: 'moon', disabled: !selectedDevices.some((d) => d.blackout),
+      onSelect: () => ask({
+        title: 'End blackout?', confirmLabel: 'End blackout',
+        devices: selectedDevices.filter((d) => d.blackout),
+        message: 'These screens light up again and carry on with their content.',
+        onConfirm: () => blackoutForDevices(selectedDevices.filter((d) => d.blackout).map((d) => d.id), false),
+      }),
+    },
+    withUsb.length > 0 && {
+      label: 'Clear USB override…', icon: 'x',
+      onSelect: () => ask({
+        title: 'Clear USB override?', confirmLabel: 'Clear USB override', devices: withUsb, warnOffline: true,
+        message: 'These screens stop playing from their USB stick and go back to the hub\'s content.',
+        onConfirm: () => clearUsbOverrides(withUsb),
+      }),
+    },
     'divider',
+    { heading: 'Screen settings' },
     { label: 'Identify (blink)', icon: 'lightbulb', onSelect: () => void identifyDevices(selectedDevices) },
-    { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevices(selectedDevices) },
+    { label: 'Edit IP addresses…', icon: 'pencil', onSelect: () => setEditingIps(selectedDevices) },
+    {
+      label: 'Video: Optimised…', icon: 'video',
+      onSelect: () => ask({
+        title: 'Use optimised video?', confirmLabel: 'Set optimised',
+        message: 'Videos are scaled to suit each screen (recommended — smoother on a Pi).',
+        onConfirm: () => setVideoQualityForDevices(selectedIds, 'auto'),
+      }),
+    },
+    {
+      label: 'Video: Full resolution…', icon: 'video',
+      onSelect: () => ask({
+        title: 'Use full-resolution video?', confirmLabel: 'Set full resolution',
+        message: 'Videos play at their original resolution. Large files may stutter on older Pis.',
+        onConfirm: () => setVideoQualityForDevices(selectedIds, 'full'),
+      }),
+    },
     'divider',
-    { label: `Remove ${selectedIds.length} screen${selectedIds.length === 1 ? '' : 's'}…`, icon: 'trash', danger: true, onSelect: () => void removeDevices(selectedIds).then((ok) => { if (ok) exitSelect(); }) },
+    { heading: 'Maintenance' },
+    {
+      label: 'Update software…', icon: 'download',
+      onSelect: () => ask({
+        title: `Update ${screensWord}?`, confirmLabel: `Update ${screensWord}`, warnOffline: true,
+        message: 'Each screen downloads the latest player, rebuilds and restarts it. Screens blank for about 10–30 seconds.',
+        onConfirm: () => updateDevices(selectedDevices),
+      }),
+    },
+    {
+      label: 'Re-provision (reflash)…', icon: 'uploadCloud', danger: true,
+      onSelect: () => ask({
+        title: `Re-provision ${screensWord}?`, confirmLabel: `Re-provision ${screensWord}`, danger: true, warnOffline: true,
+        message: 'Re-runs the full setup from GitHub — system packages, boot settings and the player — then reboots. Takes several minutes and screens go dark meanwhile. Only needed when Update isn\'t enough.',
+        onConfirm: () => reprovisionDevices(selectedDevices),
+      }),
+    },
+    {
+      label: 'Restart…', icon: 'restart',
+      onSelect: () => ask({
+        title: `Restart ${screensWord}?`, confirmLabel: `Restart ${screensWord}`, danger: true, warnOffline: true,
+        message: 'Each screen reboots and goes black for a minute or so while it comes back up.',
+        onConfirm: () => restartDevices(selectedDevices),
+      }),
+    },
+    withPlug.length > 0 && {
+      label: 'Power cycle smart plug…', icon: 'zap', danger: true,
+      onSelect: () => ask({
+        title: 'Power cycle smart plugs?', confirmLabel: 'Power cycle', danger: true, devices: withPlug,
+        message: 'Cuts and restores mains power through each screen\'s smart plug — a hard reset for a frozen screen.',
+        onConfirm: () => powerCycleDevices(withPlug),
+      }),
+    },
+    'divider',
+    {
+      label: `Remove ${screensWord}…`, icon: 'trash', danger: true,
+      onSelect: () => ask({
+        title: `Remove ${screensWord}?`, confirmLabel: `Remove ${screensWord}`, danger: true,
+        message: 'They are unpaired from the hub and go back to showing their pairing code.',
+        onConfirm: async () => { await removeDevices(selectedIds); exitSelect(); },
+      }),
+    },
   ];
 
   return (
@@ -437,7 +532,20 @@ export function HomeScreen({
             aria-label="Move selected screens to group"
             value=""
             disabled={selectedIds.length === 0}
-            onChange={(e) => { if (e.target.value) void moveDevices(selectedIds, e.target.value === '__none' ? null : e.target.value); }}
+            onChange={(e) => {
+              const target = e.target.value;
+              if (!target) return;
+              const groupId = target === '__none' ? null : target;
+              const groupName = groupId ? groups.find((g) => g.id === groupId)?.name : null;
+              ask({
+                title: groupName ? `Move to ${groupName}?` : 'Take out of their groups?',
+                confirmLabel: groupName ? `Move ${screensWord}` : 'Remove from groups',
+                message: groupName
+                  ? `These screens join ${groupName} and play its playlist and schedule instead of their own.`
+                  : 'These screens leave their groups and keep their location. They will need their own playlist.',
+                onConfirm: () => moveDevices(selectedIds, groupId),
+              });
+            }}
           >
             <option value="">Move to…</option>
             <option value="__none">No group</option>
@@ -450,6 +558,8 @@ export function HomeScreen({
           )}
         </div>
       )}
+      {pending && <BatchConfirmDialog {...pending} onClose={() => setPending(null)} />}
+      {editingIps && <BatchEditIpDialog devices={editingIps} onSave={setDeviceIps} onClose={() => setEditingIps(null)} />}
     </div>
   );
 }
