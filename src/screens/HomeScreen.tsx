@@ -123,14 +123,14 @@ export function HomeScreen({
       <div key={group.id} id={`group-${group.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+            <div className="reorder-arrows">
               <button
                 type="button"
                 className="btn btn-ghost"
                 aria-label={`Move ${group.name} up`}
                 disabled={index === 0}
                 onClick={() => moveGroupInScope(scopeGroups, group.id, -1)}
-                style={{ width: 28, height: 20, padding: 0, opacity: index === 0 ? 0.3 : 1 }}
+                style={{ opacity: index === 0 ? 0.3 : 1 }}
               >
                 <Icon name="chevronUp" size={14} />
               </button>
@@ -140,7 +140,7 @@ export function HomeScreen({
                 aria-label={`Move ${group.name} down`}
                 disabled={index === scopeGroups.length - 1}
                 onClick={() => moveGroupInScope(scopeGroups, group.id, 1)}
-                style={{ width: 28, height: 20, padding: 0, opacity: index === scopeGroups.length - 1 ? 0.3 : 1 }}
+                style={{ opacity: index === scopeGroups.length - 1 ? 0.3 : 1 }}
               >
                 <Icon name="chevronDown" size={14} />
               </button>
@@ -156,40 +156,40 @@ export function HomeScreen({
             {group.blackout ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="tag tag-warning">Blacked out</span>
-                <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 8px' }} onClick={() => setGroupBlackout(group.id, false)}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setGroupBlackout(group.id, false)}>
                   Stop
                 </button>
               </div>
             ) : (
-              <button type="button" className="btn btn-warning" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onOpenBlackout(group.id)}>
-                Blackout
+              <button type="button" className="btn btn-secondary btn-sm btn-danger-text" onClick={() => onOpenBlackout(group.id)}>
+                <Icon name="moon" size={14} /> Blackout
               </button>
             )}
             {active.kind === 'forced' ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="tag tag-accent">Forced: {forcedLabel}</span>
-                <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 8px' }} onClick={() => onForceContent(group.id)}>
+                <span className="tag tag-accent">Showing: {forcedLabel}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceContent(group.id)}>
                   Edit
                 </button>
-                <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 8px' }} onClick={() => setForcedPlaylist(group.id, [])}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForcedPlaylist(group.id, [])}>
                   Stop
                 </button>
               </div>
             ) : (
-              <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onForceContent(group.id)}>
-                Force content
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceContent(group.id)}>
+                <Icon name="monitor" size={14} /> Show content
               </button>
             )}
             {group.forcedAnnouncementId ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="tag tag-accent">Forced: {libraryById.get(group.forcedAnnouncementId)?.name ?? '—'}</span>
-                <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 8px' }} onClick={() => setForcedAnnouncement(group.id, null)}>
+                <span className="tag tag-accent">Announcement: {libraryById.get(group.forcedAnnouncementId)?.name ?? '—'}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setForcedAnnouncement(group.id, null)}>
                   Stop
                 </button>
               </div>
             ) : (
-              <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => onForceAnnouncement(group.id)}>
-                Force announcement
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onForceAnnouncement(group.id)}>
+                <Icon name="messageCircle" size={14} /> Show announcement
               </button>
             )}
           </div>
@@ -270,45 +270,53 @@ export function HomeScreen({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <h1 style={{ margin: 0 }}>Screens</h1>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-warning btn-icon mobile-only" aria-label="Force content on every screen" onClick={onForceContentAllScreens}>
-            <Icon name="monitor" size={16} />
-          </button>
-          <button type="button" className="btn btn-warning desktop-only" onClick={onForceContentAllScreens}>Force content (all screens)</button>
-          <button type="button" className="btn btn-warning btn-icon mobile-only" aria-label="Force announcement on every screen" onClick={onForceAnnouncementAllScreens}>
-            <Icon name="messageCircle" size={16} />
-          </button>
-          <button type="button" className="btn btn-warning desktop-only" onClick={onForceAnnouncementAllScreens}>Force announcement (all screens)</button>
-          {blackoutAllActive ? (
-            <>
-              <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Restore every screen" onClick={() => void blackoutAllScreens(false)}>
-                <Icon name="moon" size={16} />
+      <h1 style={{ margin: 0 }}>Screens</h1>
+
+      {/* Two clearly separated groups instead of one row of look-alike buttons:
+          fleet-wide overrides (affect what EVERY screen shows right now) vs.
+          setup actions (add things). Every button carries its own words on every
+          screen size — the old phone layout reduced these to bare icons. */}
+      <div className="toolbar-panels">
+        <section className="toolbar-panel" aria-labelledby="every-screen-heading">
+          <div className="toolbar-panel-head">
+            <h2 id="every-screen-heading" className="toolbar-panel-title">Every screen</h2>
+            <span className="toolbar-panel-hint">Takes over all screens until you stop it</span>
+          </div>
+          <div className="action-grid">
+            <button type="button" className="btn btn-secondary btn-labelled" onClick={onForceContentAllScreens}>
+              <Icon name="monitor" size={16} /> Show content
+            </button>
+            <button type="button" className="btn btn-secondary btn-labelled" onClick={onForceAnnouncementAllScreens}>
+              <Icon name="messageCircle" size={16} /> Show announcement
+            </button>
+            {blackoutAllActive ? (
+              <button type="button" className="btn btn-primary btn-labelled" onClick={() => void blackoutAllScreens(false)}>
+                <Icon name="moon" size={16} /> End blackout
               </button>
-              <button type="button" className="btn btn-secondary desktop-only" onClick={() => void blackoutAllScreens(false)}>Restore all screens</button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-warning btn-icon mobile-only" aria-label="Blackout every screen" onClick={onOpenBlackoutAllScreens}>
-                <Icon name="moon" size={16} />
+            ) : (
+              <button type="button" className="btn btn-danger btn-labelled" onClick={onOpenBlackoutAllScreens}>
+                <Icon name="moon" size={16} /> Blackout all
               </button>
-              <button type="button" className="btn btn-warning desktop-only" onClick={onOpenBlackoutAllScreens}>Blackout (all screens)</button>
-            </>
-          )}
-          <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Add a location" onClick={onAddLocation}>
-            <Icon name="mapPin" size={16} />
-          </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={onAddLocation}>Add location</button>
-          <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Add a group" onClick={() => onAddGroup(null)}>
-            <Icon name="grid" size={16} />
-          </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => onAddGroup(null)}>Add group</button>
-          <button type="button" className="btn btn-primary btn-icon mobile-only" aria-label="Add a screen" onClick={onAddScreen}>
-            <Icon name="plus" size={16} />
-          </button>
-          <button type="button" className="btn btn-primary desktop-only" onClick={onAddScreen}>Add a screen</button>
-        </div>
+            )}
+          </div>
+        </section>
+        <section className="toolbar-panel" aria-labelledby="setup-heading">
+          <div className="toolbar-panel-head">
+            <h2 id="setup-heading" className="toolbar-panel-title">Set up</h2>
+            <span className="toolbar-panel-hint">Locations hold groups; groups share one playlist</span>
+          </div>
+          <div className="action-grid">
+            <button type="button" className="btn btn-primary btn-labelled" onClick={onAddScreen}>
+              <Icon name="plus" size={16} /> Add screen
+            </button>
+            <button type="button" className="btn btn-secondary btn-labelled" onClick={() => onAddGroup(null)}>
+              <Icon name="grid" size={16} /> Add group
+            </button>
+            <button type="button" className="btn btn-secondary btn-labelled" onClick={onAddLocation}>
+              <Icon name="mapPin" size={16} /> Add location
+            </button>
+          </div>
+        </section>
       </div>
 
       {isEmpty ? (

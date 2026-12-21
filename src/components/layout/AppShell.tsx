@@ -2,15 +2,18 @@ import { useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../icons/Icon';
 import { HelpDialog } from '../dialogs/HelpDialog';
 import { OfflineAlertBanner } from '../OfflineAlertBanner';
+import { DefaultPinBanner } from '../DefaultPinBanner';
 import type { Device } from '../../api/types';
 
 export type Tab = 'home' | 'library' | 'schedule' | 'announcements' | 'search' | 'settings';
 
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
+// `short` is the phone tab-bar label — six tabs share ~390px, so the longest
+// name gets a shorter word instead of being cut off with an ellipsis.
+const TABS: { id: Tab; label: string; short?: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'library', label: 'Library', icon: 'image' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
-  { id: 'announcements', label: 'Announcements', icon: 'messageCircle' },
+  { id: 'announcements', label: 'Announcements', short: 'Announce', icon: 'messageCircle' },
   { id: 'search', label: 'Search', icon: 'search' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
 ];
@@ -57,7 +60,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
         <span className="tag tag-neutral">{deviceCount} screen{deviceCount === 1 ? '' : 's'}</span>
         {deviceCount > 0 && (
           <>
-            <span className="tag tag-accent">{onlineCount} online</span>
+            <span className="status-pill is-online">{onlineCount} online</span>
             {/* Warning styling (not plain neutral) once any screen is actually offline —
                 matches how device rows elsewhere flag an offline/failed state, rather
                 than reading as just another neutral count next to the two above it. */}
@@ -79,6 +82,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
               key={t.id}
               type="button"
               className={`app-sidebar-btn${tab === t.id ? ' is-active' : ''}`}
+              aria-current={tab === t.id ? 'page' : undefined}
               onClick={() => onTabChange(t.id)}
             >
               <Icon name={t.icon} size={16} />
@@ -87,6 +91,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
           ))}
         </nav>
         <main className="app-content">
+          <DefaultPinBanner />
           <OfflineAlertBanner devices={devices} thresholdMinutes={offlineAlertMinutes} onSetMuted={onSetDeviceOfflineAlertsMuted} />
           {children}
         </main>
@@ -98,6 +103,8 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
             key={t.id}
             type="button"
             className={`app-tabbar-btn${tab === t.id ? ' is-active' : ''}`}
+            aria-label={t.label}
+            aria-current={tab === t.id ? 'page' : undefined}
             onClick={() => onTabChange(t.id)}
           >
             <Icon name={t.icon} size={18} />
@@ -106,7 +113,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
                 widths and visually running into "Schedule" next to it, with no gap,
                 instead of wrapping or clipping. Wrapping it so .app-tabbar-btn span's
                 ellipsis rule (app.css) has something to apply to. */}
-            <span>{t.label}</span>
+            <span>{t.short ?? t.label}</span>
           </button>
         ))}
       </nav>

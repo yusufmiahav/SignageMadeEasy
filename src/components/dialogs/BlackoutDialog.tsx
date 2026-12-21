@@ -6,45 +6,56 @@ interface BlackoutDialogProps {
   /** e.g. "this group" or "every screen" — used in the dialog copy only. */
   scopeLabel: string;
   current: boolean;
+  /** Bulk selections can be a mix of blacked-out and normal screens — offer both directions. */
+  offerEnd?: boolean;
   onConfirm: (blackout: boolean) => Promise<void>;
   onClose: () => void;
 }
 
-export function BlackoutDialog({ scopeLabel, current, onConfirm, onClose }: BlackoutDialogProps) {
-  const [choice, setChoice] = useState(current);
+// A straight confirmation rather than a radio choice: this dialog is only ever
+// opened from a button already labelled "Blackout", and the old version opened
+// with "Back to normal" pre-selected — so pressing Apply did nothing at all.
+export function BlackoutDialog({ scopeLabel, current, offerEnd, onConfirm, onClose }: BlackoutDialogProps) {
+  const [busy, setBusy] = useState(false);
 
-  const confirm = async () => {
-    await onConfirm(choice);
+  const apply = async (blackout: boolean) => {
+    setBusy(true);
+    try {
+      await onConfirm(blackout);
+    } finally {
+      setBusy(false);
+    }
     onClose();
   };
 
   return (
-    <DialogShell title="Blackout" onClose={onClose}>
-      <p className="dialog-body" style={{ margin: 0 }}>
-        An emergency override: {scopeLabel} goes to a plain black screen — above even forced content — until you turn
-        it off here.
-      </p>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <label className="radio">
-          <input type="radio" name="blackoutPick" checked={!choice} onChange={() => setChoice(false)} />
-          <span className="dot" />
-          Back to normal
-        </label>
-        <label className="radio">
-          <input type="radio" name="blackoutPick" checked={choice} onChange={() => setChoice(true)} />
-          <span className="dot" />
-          Blackout — plain black screen
-        </label>
-      </div>
-      {choice && (
-        <div className="dialog-warning">
-          <Icon name="alertTriangle" size={16} />
-          <span>This immediately blanks {scopeLabel} — including any announcement ticker — with nothing else shown until you clear it.</span>
-        </div>
+    <DialogShell title={current ? 'End blackout?' : 'Blackout?'} onClose={onClose}>
+      {current ? (
+        <p className="dialog-body" style={{ margin: 0 }}>
+          {scopeLabel.charAt(0).toUpperCase() + scopeLabel.slice(1)} is blacked out. End the blackout to go back to normal content.
+        </p>
+      ) : (
+        <>
+          <p className="dialog-body" style={{ margin: 0 }}>
+            {scopeLabel.charAt(0).toUpperCase() + scopeLabel.slice(1)} will go plain black — above any overridden content or
+            announcement — until you end the blackout.
+          </p>
+          <div className="dialog-warning">
+            <Icon name="alertTriangle" size={16} />
+            <span>This takes effect immediately.</span>
+          </div>
+        </>
       )}
       <div className="dialog-actions">
-        <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className={choice ? 'btn btn-warning' : 'btn btn-primary'} onClick={() => void confirm()}>Apply</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        {offerEnd && !current && (
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void apply(false)}>End blackout</button>
+        )}
+        {current ? (
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void apply(false)}>End blackout</button>
+        ) : (
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void apply(true)}>Blackout now</button>
+        )}
       </div>
     </DialogShell>
   );

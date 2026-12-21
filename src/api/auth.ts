@@ -33,3 +33,16 @@ export async function logout(): Promise<void> {
   if (!authGateEnabled) return;
   await fetch(`${BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
 }
+
+/** True while the hub is still on its built-in default PIN — drives DefaultPinBanner. */
+export async function isUsingDefaultPin(): Promise<boolean> {
+  if (!authGateEnabled) return false;
+  try {
+    const res = await fetch(`${BASE_URL}/api/auth/status`, { credentials: 'include' });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { defaultPin?: boolean };
+    return data.defaultPin === true;
+  } catch {
+    return false;
+  }
+}

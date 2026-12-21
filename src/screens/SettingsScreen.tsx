@@ -387,27 +387,29 @@ export function SettingsScreen({
             >
               <Icon name="chevronDown" size={13} />
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
-              <Icon name="lightbulb" size={13} />
+            <div className="action-grid action-grid-tight" style={{ flexBasis: '100%' }}>
+            <button type="button" className="btn btn-ghost btn-sm" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
+              <Icon name="lightbulb" size={14} /> Identify
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Preview" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
-              <Icon name="eye" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
+              <Icon name="eye" size={14} /> Preview
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => void restartDevice(device)}>
-              <Icon name="restart" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm" title="Reboot this screen" onClick={() => void restartDevice(device)}>
+              <Icon name="restart" size={14} /> Restart
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Update" title="Update or re-provision this screen" onClick={() => onOpenDeviceUpdate(device)}>
-              <Icon name="download" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm" title="Update or re-provision this screen" onClick={() => onOpenDeviceUpdate(device)}>
+              <Icon name="download" size={14} /> Update
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Tapo plug" title="Attached Tapo smart plug: IP, power cycle, schedule" onClick={() => onOpenTapoPlug(device)}>
-              <Icon name="zap" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm" title="Attached Tapo smart plug: IP, power cycle, schedule" onClick={() => onOpenTapoPlug(device)}>
+              <Icon name="zap" size={14} /> Smart plug
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Edit name or IP" title="Rename, or change this screen's saved IP address" onClick={() => startEdit(device.id, device.name, 'device', device.ip)}>
-              <Icon name="pencil" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm" title="Rename, or change this screen's saved IP address" onClick={() => startEdit(device.id, device.name, 'device', device.ip)}>
+              <Icon name="pencil" size={14} /> Edit
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Remove" onClick={() => removeDevice(device.id)}>
-              <Icon name="trash" size={13} />
+            <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={() => removeDevice(device.id)}>
+              <Icon name="trash" size={14} /> Remove
             </button>
+            </div>
           </>
         )}
       </div>
@@ -462,18 +464,17 @@ export function SettingsScreen({
             </button>
           ) : (
             <>
-              <button type="button" className="btn btn-ghost btn-icon" aria-label="Rename" onClick={() => startEdit(group.id, group.name, 'group')}>
-                <Icon name="pencil" size={13} />
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(group.id, group.name, 'group')}>
+                <Icon name="pencil" size={14} /> Rename
               </button>
               <button
                 type="button"
-                className="btn btn-ghost btn-icon"
-                aria-label="Delete"
+                className="btn btn-ghost btn-sm btn-danger-text"
                 disabled={cannotDelete}
                 title={cannotDelete ? 'Remove its screens first' : 'Delete group'}
                 onClick={() => deleteGroup(group.id)}
               >
-                <Icon name="trash" size={13} />
+                <Icon name="trash" size={14} /> Delete
               </button>
             </>
           )}
@@ -675,17 +676,16 @@ export function SettingsScreen({
                   >
                     <Icon name="chevronDown" size={13} />
                   </button>
-                  <button type="button" className="btn btn-ghost btn-icon" aria-label="Rename" onClick={() => startEdit(location.id, location.name, 'location')}>
-                    <Icon name="pencil" size={13} />
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(location.id, location.name, 'location')}>
+                    <Icon name="pencil" size={14} /> Rename
                   </button>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-icon"
-                    aria-label="Delete"
+                    className="btn btn-ghost btn-sm btn-danger-text"
                     title="Delete location — its groups/screens are kept, just un-filed"
                     onClick={() => void deleteLocation(location.id)}
                   >
-                    <Icon name="trash" size={13} />
+                    <Icon name="trash" size={14} /> Delete
                   </button>
                 </>
               )}

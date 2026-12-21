@@ -309,14 +309,20 @@ export function useAppState() {
     await refreshLibrary();
   }, [refreshLibrary]);
 
-  const removeLibraryItem = useCallback(async (id: string) => {
+  // Every delete below asks first (centrally, so every button that calls it gets
+  // the same prompt) — previously one tap on a bin icon deleted immediately, with
+  // no way back. Bulk callers that already asked once pass confirmed = true.
+  const removeLibraryItem = useCallback(async (id: string, confirmed = false) => {
+    const item = library.find((i) => i.id === id);
+    if (!confirmed && !window.confirm(`Delete "${item?.name ?? 'this item'}" from the library? It will also be taken off every playlist and schedule that uses it.`)) return;
     await api.removeLibraryItem(id);
     await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
-  }, [refreshLibrary, refreshGroups, refreshDevices]);
+  }, [library, refreshLibrary, refreshGroups, refreshDevices]);
 
   // Bulk delete from the Library screen's multi-select mode — one refresh at the end
   // rather than one per item, same reasoning as forceContentAllScreens's loop below.
-  const removeLibraryItems = useCallback(async (ids: string[]) => {
+  const removeLibraryItems = useCallback(async (ids: string[], confirmed = false) => {
+    if (!confirmed && !window.confirm(`Delete ${ids.length} item${ids.length === 1 ? '' : 's'} from the library? They will also be taken off every playlist and schedule.`)) return;
     await Promise.all(ids.map((id) => api.removeLibraryItem(id)));
     await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
     showToast(`${ids.length} item${ids.length === 1 ? '' : 's'} deleted`);
@@ -339,7 +345,8 @@ export function useAppState() {
     await refreshFolders();
   }, [refreshFolders]);
 
-  const removeFolder = useCallback(async (id: string) => {
+  const removeFolder = useCallback(async (id: string, confirmed = false) => {
+    if (!confirmed && !window.confirm('Delete this folder? Anything inside it moves up a level — no content is deleted.')) return;
     await api.removeFolder(id);
     await Promise.all([refreshFolders(), refreshLibrary()]);
     showToast('Folder deleted — contents moved up a level');
@@ -358,9 +365,11 @@ export function useAppState() {
   }, [refreshLocations]);
 
   const deleteLocation = useCallback(async (id: string) => {
+    const location = locations.find((l) => l.id === id);
+    if (!window.confirm(`Delete the location "${location?.name ?? ''}"? Its groups and screens stay, just no longer filed under it.`)) return;
     await api.deleteLocation(id);
     await Promise.all([refreshLocations(), refreshGroups(), refreshDevices()]);
-  }, [refreshLocations, refreshGroups, refreshDevices]);
+  }, [locations, refreshLocations, refreshGroups, refreshDevices]);
 
   const reorderLocations = useCallback(async (ids: string[]) => {
     await api.reorderLocations(ids);
@@ -385,10 +394,12 @@ export function useAppState() {
   }, [refreshGroups]);
 
   const deleteGroup = useCallback(async (id: string) => {
+    const group = groups.find((g) => g.id === id);
+    if (!window.confirm(`Delete the group "${group?.name ?? ''}"? Its playlist and schedule are deleted too.`)) return true;
     const ok = await api.deleteGroup(id);
     if (ok) await refreshGroups();
     return ok;
-  }, [refreshGroups]);
+  }, [groups, refreshGroups]);
 
   const reorderGroups = useCallback(async (ids: string[]) => {
     await api.reorderGroups(ids);
@@ -708,9 +719,12 @@ export function useAppState() {
   }, [devices, refreshDevices, showToast]);
 
   const removeDevice = useCallback(async (id: string) => {
+    const device = devices.find((d) => d.id === id);
+    if (!window.confirm(`Remove "${device?.name ?? 'this screen'}"? It will be unpaired from the hub and go back to showing its pairing code. You can pair it again later.`)) return;
     await api.removeDevice(id);
     await refreshDevices();
-  }, [refreshDevices]);
+    showToast(`${device?.name ?? 'Screen'} removed`);
+  }, [devices, refreshDevices, showToast]);
 
   // A real hardware reboot now (see pi-player/src/agent.ts's /restart handler),
   // not just a quick process bounce — confirmed here, centrally, so every button

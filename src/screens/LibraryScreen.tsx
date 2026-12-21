@@ -7,7 +7,6 @@ import { LibraryTreeView } from '../components/LibraryTreeView';
 import { FolderInspectorPanel } from '../components/FolderInspectorPanel';
 import { ItemInspectorPanel } from '../components/ItemInspectorPanel';
 import { LibraryAddChooserDialog } from '../components/dialogs/LibraryAddChooserDialog';
-import { LibraryMoreOptionsDialog } from '../components/dialogs/LibraryMoreOptionsDialog';
 import { NewFolderDialog } from '../components/dialogs/NewFolderDialog';
 import { MoveToFolderDialog } from '../components/dialogs/MoveToFolderDialog';
 import type { AppState } from '../hooks/useAppState';
@@ -41,7 +40,6 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
   const pptxInputRef = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<InFlightUpload[]>([]);
   const [showAddChooser, setShowAddChooser] = useState(false);
-  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | LibraryItem['type']>('all');
@@ -123,9 +121,14 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
   const deleteSelected = async () => {
     const folderIds = folders.filter((f) => selectedIds.has(f.id)).map((f) => f.id);
     const itemIds = library.filter((i) => selectedIds.has(i.id)).map((i) => i.id);
+    const parts = [
+      itemIds.length > 0 ? `${itemIds.length} item${itemIds.length === 1 ? '' : 's'}` : '',
+      folderIds.length > 0 ? `${folderIds.length} folder${folderIds.length === 1 ? '' : 's'}` : '',
+    ].filter(Boolean).join(' and ');
+    if (!parts || !window.confirm(`Delete ${parts}? Deleted items are also taken off every playlist and schedule.`)) return;
     await Promise.all([
-      itemIds.length > 0 ? removeLibraryItems(itemIds) : Promise.resolve(),
-      ...folderIds.map((id) => removeFolder(id)),
+      itemIds.length > 0 ? removeLibraryItems(itemIds, true) : Promise.resolve(),
+      ...folderIds.map((id) => removeFolder(id, true)),
     ]);
     setSelectedIds(new Set());
     setSelectMode(false);
@@ -375,56 +378,38 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <h1 style={{ margin: 0 }}>Library</h1>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="New folder" title="New folder" onClick={() => setShowNewFolder(true)}>
-            <Icon name="folderPlus" size={15} />
+          {/* One labelled set of buttons on every screen size (the phone layout used
+              to be five bare icons). "Add content" opens the chooser that lists every
+              content type — images, video, PDF, PowerPoint, announcements, clock, NDI, TfL. */}
+          <button type="button" className="btn btn-primary" onClick={() => setShowAddChooser(true)}>
+            <Icon name="plus" size={15} /> Add content
           </button>
-          <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Add" onClick={() => setShowAddChooser(true)}>
-            <Icon name="plus" size={15} />
+          <button type="button" className="btn btn-secondary" onClick={() => setShowNewFolder(true)}>
+            <Icon name="folderPlus" size={15} /> New folder
           </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => imageInputRef.current?.click()}>
-            <Icon name="image" size={14} /> Add image
+          <button type="button" className="btn btn-secondary" onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}>
+            <Icon name={selectMode ? 'x' : 'check'} size={15} /> {selectMode ? 'Cancel' : 'Select'}
           </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => videoInputRef.current?.click()}>
-            <Icon name="video" size={14} /> Add video
-          </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => setShowNewFolder(true)}>
-            <Icon name="folderPlus" size={14} /> Add folder
-          </button>
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => setShowMoreOptions(true)}>
-            <Icon name="moreHorizontal" size={14} /> More options
-          </button>
-          <div className="seg" style={{ padding: 0 }}>
+          <div className="seg" style={{ padding: 0 }} role="group" aria-label="View">
             <button
               type="button"
-              className={`btn btn-icon${view === 'grid' ? ' btn-ghost' : ' btn-secondary'}`}
-              aria-label="Grid view"
+              className={`btn${view === 'grid' ? ' btn-primary' : ' btn-secondary'}`}
+              aria-pressed={view === 'grid'}
               title="Grid view — browse one folder at a time"
               onClick={() => { setView('grid'); setOpened(null); }}
             >
-              <Icon name="grid" size={14} />
+              <Icon name="grid" size={14} /> Grid
             </button>
             <button
               type="button"
-              className={`btn btn-icon${view === 'tree' ? ' btn-ghost' : ' btn-secondary'}`}
-              aria-label="Tree view"
-              title="Tree view — see the whole folder hierarchy at once"
+              className={`btn${view === 'tree' ? ' btn-primary' : ' btn-secondary'}`}
+              aria-pressed={view === 'tree'}
+              title="Folder view — see the whole folder hierarchy at once"
               onClick={() => setView('tree')}
             >
-              <Icon name="list" size={14} />
+              <Icon name="list" size={14} /> Folders
             </button>
           </div>
-          {(selectMode ? (
-            <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Cancel select" onClick={exitSelectMode}>
-              <Icon name="x" size={15} />
-            </button>
-          ) : (
-            <button type="button" className="btn btn-secondary btn-icon mobile-only" aria-label="Select items" onClick={() => setSelectMode(true)}>
-              <Icon name="check" size={15} />
-            </button>
-          ))}
-          <button type="button" className="btn btn-secondary desktop-only" onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}>
-            {selectMode ? 'Cancel select' : 'Select'}
-          </button>
         </div>
       </div>
 
@@ -735,18 +720,6 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
           onAddTflStatus={onOpenTflDialog}
           onAddTflArrivals={onOpenTflArrivalsDialog}
           onClose={() => setShowAddChooser(false)}
-        />
-      )}
-      {showMoreOptions && (
-        <LibraryMoreOptionsDialog
-          onAddPdf={() => pdfInputRef.current?.click()}
-          onAddPptx={() => pptxInputRef.current?.click()}
-          onAddAnnouncement={onOpenAnnounceDialog}
-          onAddClock={() => void addClock('Clock')}
-          onAddNdiSource={onOpenNdiDialog}
-          onAddTflStatus={onOpenTflDialog}
-          onAddTflArrivals={onOpenTflArrivalsDialog}
-          onClose={() => setShowMoreOptions(false)}
         />
       )}
     </div>

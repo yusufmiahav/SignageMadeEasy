@@ -337,6 +337,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
         <BlackoutDialog
           scopeLabel={`${dialog.deviceIds.length} selected screens`}
           current={false}
+          offerEnd
           onConfirm={(blackout) => app.blackoutForDevices(dialog.deviceIds, blackout)}
           onClose={closeDialog}
         />

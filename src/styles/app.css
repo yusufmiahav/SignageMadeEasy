@@ -591,3 +591,132 @@ h1 {
   --shadow-md: 0 3px 10px color-mix(in srgb, #000 50%, transparent);
   --shadow-lg: 0 12px 32px color-mix(in srgb, #000 60%, transparent);
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Clarity layer — one meaning per colour, words on every action, finger-sized
+   targets. Added on top of the original Modernist styles; anything defined
+   here intentionally overrides them.
+
+   Colour meanings:
+     dark (text colour) .... the main action in a group ("Add screen", "Save")
+     outline ............... everyday actions
+     red ................... removes something or blanks screens (Blackout, Remove)
+     green ................. healthy / online
+     amber tag ............. an override is currently active
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  --color-ok: #1f8a4c;
+  --color-ok-bg: #e2f4e9;
+  --color-danger: #c4210b;
+  --tap: 44px; /* minimum comfortable touch target */
+}
+:root[data-theme='dark'] {
+  --color-ok: #4cc47f;
+  --color-ok-bg: #173523;
+  --color-danger: #ff6a52;
+}
+
+/* Primary = solid dark, so red can mean "careful" everywhere else. */
+.btn-primary { background: var(--color-text); color: var(--color-bg); border-color: var(--color-text); }
+.btn-primary:hover { background: color-mix(in srgb, var(--color-text) 85%, var(--color-bg)); }
+.btn-primary:active { background: color-mix(in srgb, var(--color-text) 75%, var(--color-bg)); }
+
+/* Ghost buttons read as normal text, not as alarming red links. */
+.btn-ghost { color: var(--color-text); }
+.btn-ghost:hover { background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+.btn-ghost:active { background: color-mix(in srgb, var(--color-text) 14%, transparent); }
+
+.btn-danger { background: var(--color-danger); color: #fff; border-color: var(--color-danger); }
+.btn-danger:hover { background: color-mix(in srgb, var(--color-danger) 85%, #000); }
+.btn-danger-text { color: var(--color-danger); }
+.btn-danger-text:hover { background: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+
+/* The old orange "warning" buttons were used for everyday overrides — keep the
+   class working but make it a plain outlined button; red is now for danger. */
+.btn-warning { background: transparent; color: var(--color-text); border-color: var(--color-divider); }
+.btn-warning:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); border-color: var(--color-divider); }
+.btn-warning:active { background: color-mix(in srgb, var(--color-text) 14%, transparent); border-color: var(--color-divider); }
+
+.btn-sm { font-size: 13px; padding: 6px 10px; min-height: 34px; }
+.btn-labelled { justify-content: flex-start; gap: 8px; }
+
+.status-dot { width: 10px; height: 10px; }
+.status-dot.online { background: var(--color-ok); }
+.status-pill {
+  font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.status-pill.is-online { background: var(--color-ok-bg); color: var(--color-ok); }
+.status-pill.is-offline { background: var(--color-neutral-200); color: var(--color-neutral-800); }
+
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.section-label {
+  display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: color-mix(in srgb, var(--color-text) 60%, transparent);
+}
+
+/* — action grids: wrap labelled buttons into neat rows at any width — */
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.action-grid-tight { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.action-grid > .btn { width: 100%; }
+
+/* — Home: "Every screen" / "Set up" panels — */
+.toolbar-panels { display: grid; gap: 12px; }
+@media (min-width: 900px) { .toolbar-panels { grid-template-columns: 1fr 1fr; } }
+.toolbar-panel {
+  background: var(--color-surface); padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.toolbar-panel-head { display: flex; flex-direction: column; gap: 2px; }
+.toolbar-panel-title { margin: 0; font-size: 15px; }
+.toolbar-panel-hint { font-size: 12px; color: color-mix(in srgb, var(--color-text) 65%, transparent); }
+
+/* — screen card — */
+.device-card { display: flex; flex-direction: column; gap: 10px; }
+.device-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.device-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-card-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+.device-card-now { margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-card-section { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--color-divider); }
+.device-card-row { display: flex; align-items: center; gap: 8px; }
+.device-card-alert { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preview-box { position: relative; }
+.preview-open { position: absolute; right: 6px; bottom: 6px; background: var(--color-bg); }
+.device-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+.reorder-arrows { display: flex; flex-direction: column; }
+.reorder-arrows .btn { width: 32px; height: 22px; padding: 0; }
+
+/* — default-PIN warning banner — */
+.security-banner {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 14px;
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-bg));
+  border-left: 4px solid var(--color-danger); font-size: 14px;
+}
+.security-banner code { font-size: 13px; }
+
+/* — Phones: finger-sized targets everywhere — */
+@media (max-width: 767px) {
+  .btn { min-height: var(--tap); }
+  .btn-sm { min-height: 40px; }
+  .btn-icon { min-width: var(--tap); min-height: var(--tap); }
+  .input, select.input { min-height: var(--tap); font-size: 16px; /* 16px stops iOS zooming in on focus */ }
+  .reorder-arrows .btn { width: 40px; height: 28px; min-height: 0; min-width: 0; }
+  .app-tabbar { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .app-tabbar-btn { min-height: var(--tap); font-size: 12px; }
+}
+.action-grid-tight > .btn { justify-content: center; text-align: center; }
+.device-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+
+/* Library thumbnail overlay buttons: solid chips, big enough to tap (36px) but
+   not so big they hide the picture. Delete is red so it isn't confused with Preview. */
+.thumb-remove, .thumb-action {
+  width: 34px; height: 34px; min-width: 34px; min-height: 34px;
+  background: var(--color-bg); box-shadow: var(--shadow-sm);
+}
+.thumb-remove { color: var(--color-danger); top: 4px; right: 4px; }
+.thumb-remove:hover, .thumb-action:hover { background: var(--color-surface); }
+.thumb-cluster-bl { gap: 4px; }
+.security-banner svg { flex-shrink: 0; margin-top: 2px; color: var(--color-danger); }

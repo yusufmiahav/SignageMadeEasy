@@ -151,11 +151,23 @@ single shared PIN, not per-user accounts, since this is a small LAN control pane
 rather than a multi-tenant system. **Defaults to `Abc123`** if you don't set
 anything, so a fresh hub is usable immediately.
 
-**Change it** by setting `SIGNAGE_PIN` on the hub container (see `docker-compose.yml`,
-already there commented in with the default value) — edit that line and
-`docker compose -f hub/docker-compose.yml up -d --build` again to apply it. Anyone
-already logged in stays logged in until they log out; the new PIN only applies to
-the next login.
+**Change it** — the control app shows a red warning banner on every tab until you
+do. Create `hub/.env` (git-ignored, so auto-updates never overwrite it) containing:
+
+```
+SIGNAGE_PIN=your-new-pin
+```
+
+then run `docker compose -f hub/docker-compose.yml up -d`. Changing the PIN logs out
+every existing session immediately (the PIN is part of the session signature).
+
+**Wrong-PIN lockout**: after 5 wrong PINs from one address, logins from that
+address are refused for a minute, doubling on each further lockout (up to an hour).
+Restarting the hub clears lockouts.
+
+**Cross-origin access**: the hub serves the control app itself, so browsers on other
+sites get no API access. If you run the Vite dev server against a hub, allow it
+explicitly with `SIGNAGE_ALLOWED_ORIGINS=http://localhost:5173` (comma-separated).
 
 This only gates the management API (library, groups, screens, network scan, backup)
 — it does **not** encrypt traffic. Over plain HTTP (the default LAN deployment,

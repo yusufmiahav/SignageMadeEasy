@@ -102,13 +102,13 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
       {selectedDevices.length > 0 && (
         <div className="card" style={{ gap: 8, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13, fontWeight: 600 }}>{selectedDevices.length} selected</span>
-          <button type="button" className="btn btn-warning btn-icon" aria-label="Blackout selected" title="Blackout every selected screen" onClick={() => onOpenBlackoutForDevices(selectedDevices.map((d) => d.id))}>
-            <Icon name="moon" size={14} />
+          <button type="button" className="btn btn-secondary btn-sm btn-danger-text" title="Blackout every selected screen" onClick={() => onOpenBlackoutForDevices(selectedDevices.map((d) => d.id))}>
+            <Icon name="moon" size={14} /> Blackout
           </button>
-          <button type="button" className="btn btn-secondary btn-icon" aria-label="Force content on selected" title="Force content on every selected screen" onClick={() => onForceContentForDevices(selectedDevices.map((d) => d.id))}>
-            <Icon name="monitor" size={14} />
+          <button type="button" className="btn btn-secondary btn-sm" title="Force content on every selected screen" onClick={() => onForceContentForDevices(selectedDevices.map((d) => d.id))}>
+            <Icon name="monitor" size={14} /> Show content
           </button>
-          <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 8px', marginLeft: 'auto' }} onClick={() => setSelected(new Set())}>
+          <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setSelected(new Set())}>
             Clear selection
           </button>
         </div>
@@ -169,31 +169,31 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                       (same as DeviceCard on Home) — shown for every screen, standalone or
                       grouped. "Open" below is still the fast path to the whole group's
                       own controls when that's what's wanted instead. */}
-                  <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     {device.blackout ? (
-                      <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '4px 8px' }} onClick={() => setDeviceBlackout(device.id, false)} title="Stop blackout">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDeviceBlackout(device.id, false)} title="Stop blackout">
                         Blacked out · Stop
                       </button>
                     ) : (
-                      <button type="button" className="btn btn-warning btn-icon" aria-label="Blackout" title="Blackout this screen" onClick={() => onOpenBlackoutForDevice(device.id)}>
-                        <Icon name="moon" size={14} />
+                      <button type="button" className="btn btn-secondary btn-sm btn-danger-text" title="Blackout this screen" onClick={() => onOpenBlackoutForDevice(device.id)}>
+                        <Icon name="moon" size={14} /> Blackout
                       </button>
                     )}
                     {forced ? (
                       <>
                         <button
                           type="button"
-                          className="btn btn-ghost"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
+                          className="btn btn-secondary btn-sm"
+                          
                           onClick={() => onForceContentForDevice(device.id)}
                           title={`Edit forced content: ${forcedPlaylistLabel(device.forcedPlaylist, libraryById)}`}
                         >
-                          Forced · Edit
+                          Change override
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
+                          className="btn btn-secondary btn-sm"
+                          
                           onClick={() => setDeviceForcedPlaylist(device.id, [])}
                           title={`Stop forcing: ${forcedPlaylistLabel(device.forcedPlaylist, libraryById)}`}
                         >
@@ -201,23 +201,23 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                         </button>
                       </>
                     ) : (
-                      <button type="button" className="btn btn-secondary btn-icon" aria-label="Force content" title="Force content on this screen" onClick={() => onForceContentForDevice(device.id)}>
-                        <Icon name="monitor" size={14} />
+                      <button type="button" className="btn btn-secondary btn-sm" title="Force content on this screen" onClick={() => onForceContentForDevice(device.id)}>
+                        <Icon name="monitor" size={14} /> Show content
                       </button>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
-                      <Icon name="lightbulb" size={14} />
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-ghost btn-sm" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
+                      <Icon name="lightbulb" size={14} /> Identify
                     </button>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Preview" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
-                      <Icon name="eye" size={14} />
+                    <button type="button" className="btn btn-ghost btn-sm" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
+                      <Icon name="eye" size={14} /> Preview
                     </button>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => void restartDevice(device)}>
-                      <Icon name="restart" size={14} />
+                    <button type="button" className="btn btn-ghost btn-sm" title="Reboot this screen" onClick={() => void restartDevice(device)}>
+                      <Icon name="restart" size={14} /> Restart
                     </button>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Open" title={device.groupId ? "Open this screen's group on Home" : 'Open this screen on Home'} onClick={() => onJumpToHome(jumpTarget)}>
-                      <Icon name="chevronRight" size={14} />
+                    <button type="button" className="btn btn-ghost btn-sm" title={device.groupId ? "Open this screen's group on Home" : 'Open this screen on Home'} onClick={() => onJumpToHome(jumpTarget)}>
+                      <Icon name="chevronRight" size={14} /> Open
                     </button>
                   </div>
                 </div>

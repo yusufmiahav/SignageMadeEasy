@@ -125,29 +125,29 @@ export function LibraryCard({ item, onRemove, onRename, onSetTags, dragHandlePro
             Full-res only
           </span>
         )}
-        <button type="button" className="btn btn-ghost btn-icon thumb-remove" aria-label="Remove" onClick={() => onRemove(item.id)}>
-          <Icon name="x" size={12} />
+        <button type="button" className="btn btn-ghost btn-icon thumb-remove" aria-label={`Delete ${item.name}`} title="Delete from library" onClick={() => onRemove(item.id)}>
+          <Icon name="trash" size={14} />
         </button>
         <div className="thumb-cluster-bl">
           {(item.type === 'ndi' || item.type === 'tfl-status' || item.type === 'tfl-arrivals') && onConfigure && (
             <button type="button" className="btn btn-ghost btn-icon thumb-action" aria-label="Edit options" title="Change the source/lines/modes this shows" onClick={() => onConfigure(item)}>
-              <Icon name="sliders" size={12} />
+              <Icon name="sliders" size={14} />
             </button>
           )}
           {onPreview && (
             <button type="button" className="btn btn-ghost btn-icon thumb-action" aria-label="Preview" title="Preview" onClick={() => onPreview(item)}>
-              <Icon name="eye" size={12} />
+              <Icon name="eye" size={14} />
             </button>
           )}
           {onMove && (
             <button type="button" className="btn btn-ghost btn-icon thumb-action" aria-label="Move to folder" title="Move to another folder" onClick={() => onMove(item)}>
-              <Icon name="move" size={12} />
+              <Icon name="move" size={14} />
             </button>
           )}
         </div>
         {downloadUrl && (
           <a
-            className="btn btn-ghost btn-icon thumb-download"
+            className="btn btn-ghost btn-icon thumb-action thumb-download"
             aria-label="Download"
             title="Download the uploaded file"
             href={downloadUrl}
