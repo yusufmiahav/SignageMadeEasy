@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import { Icon } from './icons/Icon';
 import { Menu, type MenuEntry } from './Menu';
 import { previewImageUrl } from './libraryItemMeta';
-import type { Device, Group, LibraryItem, Location } from '../api/types';
+import type { Device, LibraryItem, Location } from '../api/types';
+
+export type DeviceView = 'rows' | 'tiles' | 'compact';
 
 // Bits 0-3 of vcgencmd's get_throttled bitmask are current-state flags — only those
 // are worth a warning (something that happened once at boot and stopped isn't).
@@ -25,8 +27,9 @@ export interface DeviceRowProps {
   nowPlaying: string;
   nowPlayingItem: LibraryItem | undefined;
   announcement: LibraryItem | undefined;
-  groups: Group[];
   locations: Location[];
+  /** Rows (default), Tiles (big thumbnails in a grid) or Compact (one dense line, no thumbnail). */
+  view: DeviceView;
   /** Multi-select (batch actions) — the checkbox only renders while select mode is on. */
   selectMode: boolean;
   selected: boolean;
@@ -35,7 +38,6 @@ export interface DeviceRowProps {
   canMoveDown: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
-  onChangeGroup: (id: string, groupId: string | null) => void;
   onRename: (id: string, name: string) => void;
   onFlash: (device: Device) => void;
   onRestart: (device: Device) => void;
@@ -67,8 +69,8 @@ export interface DeviceRowProps {
  */
 export function DeviceRow(props: DeviceRowProps) {
   const {
-    device, nowPlaying, nowPlayingItem, announcement, groups, locations, selectMode, selected, onToggleSelect,
-    canMoveUp, canMoveDown, onMoveUp, onMoveDown, onChangeGroup, onRename, onFlash, onRestart, onMove,
+    device, nowPlaying, nowPlayingItem, announcement, locations, view, selectMode, selected, onToggleSelect,
+    canMoveUp, canMoveDown, onMoveUp, onMoveDown, onRename, onFlash, onRestart, onMove,
     onPairSecondOutput, hasSecondOutput, onRemove, onPickAnnouncement, onToggleAnnouncement, onSetVideoQuality,
     onPreview, advancedInfo, hideAnnouncementRow, forcedContentName, onForceContent, onForceAnnouncement,
     onOpenBlackout, onStopForcedContent, onStopBlackout, onClearUsbOverride,
@@ -90,16 +92,10 @@ export function DeviceRow(props: DeviceRowProps) {
   };
 
   const locationName = (id: string | null) => locations.find((l) => l.id === id)?.name;
-  const groupsByLocation = [
-    ...locations.map((l) => ({ label: l.name, groups: groups.filter((g) => g.locationId === l.id) })),
-    { label: 'No location', groups: groups.filter((g) => !g.locationId || !locations.some((l) => l.id === g.locationId)) },
-  ].filter((section) => section.groups.length > 0);
-
   const entries: MenuEntry[] = [
     nowPlayingItem ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: () => onPreview(nowPlayingItem) } : null,
-    { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => onFlash(device), hint: isOnline ? undefined : 'Not heard from recently — may not respond' },
     { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); skipSave.current = false; setEditing(true); } },
-    { label: 'Move to group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
+    { label: 'Change group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
     'divider',
     { heading: 'Override this screen' },
     isOverridden
@@ -128,7 +124,7 @@ export function DeviceRow(props: DeviceRowProps) {
   ];
 
   return (
-    <div className={`device-row${selected ? ' is-selected' : ''}`} id={`device-${device.id}`}>
+    <div className={`device-row view-${view}${selected ? ' is-selected' : ''}`} id={`device-${device.id}`}>
       {selectMode && (
         <input
           type="checkbox"
@@ -138,7 +134,7 @@ export function DeviceRow(props: DeviceRowProps) {
           onChange={() => onToggleSelect(device.id)}
         />
       )}
-      <button
+      {view !== 'compact' && <button
         type="button"
         className="device-row-thumb"
         style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}
@@ -147,8 +143,11 @@ export function DeviceRow(props: DeviceRowProps) {
         onClick={() => nowPlayingItem && onPreview(nowPlayingItem)}
       >
         {device.blackout && <span className="device-row-thumb-label">Blackout</span>}
-        {!thumb && !device.blackout && <Icon name="monitor" size={16} />}
-      </button>
+        {!thumb && !device.blackout && <Icon name="monitor" size={view === 'tiles' ? 28 : 16} />}
+        {view === 'tiles' && (
+          <span className={`device-row-thumb-status ${isOnline ? 'is-online' : 'is-offline'}`}>{isOnline ? 'Online' : 'Offline'}</span>
+        )}
+      </button>}
 
       <div className="device-row-main">
         <div className="device-row-title">
@@ -188,6 +187,15 @@ export function DeviceRow(props: DeviceRowProps) {
       </div>
 
       <div className="device-row-controls">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm device-row-identify"
+          aria-label={`Identify ${device.name}`}
+          title={isOnline ? 'Blink this screen so you can find it' : 'Not heard from recently — may not respond'}
+          onClick={() => onFlash(device)}
+        >
+          <Icon name="lightbulb" size={15} /> <span className="device-row-identify-label">Identify</span>
+        </button>
         <div className="reorder-arrows reorder-arrows-row">
           <button type="button" className="btn btn-ghost" aria-label={`Move ${device.name} up`} title="Move up" disabled={!canMoveUp} onClick={onMoveUp}>
             <Icon name="chevronUp" size={15} />
@@ -196,20 +204,6 @@ export function DeviceRow(props: DeviceRowProps) {
             <Icon name="chevronDown" size={15} />
           </button>
         </div>
-        <select
-          className="input device-row-group"
-          aria-label={`Group for ${device.name}`}
-          title="Group — screens in a group share one playlist and schedule"
-          value={device.groupId ?? ''}
-          onChange={(e) => onChangeGroup(device.id, e.target.value || null)}
-        >
-          <option value="">No group</option>
-          {groupsByLocation.map((section) => (
-            <optgroup key={section.label} label={section.label}>
-              {section.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
         <Menu label={`More actions for ${device.name}`} compact entries={entries} />
       </div>
     </div>

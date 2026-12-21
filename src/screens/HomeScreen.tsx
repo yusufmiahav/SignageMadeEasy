@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
-import { DeviceRow } from '../components/DeviceRow';
+import { DeviceRow, type DeviceView } from '../components/DeviceRow';
 import { Menu, type MenuEntry } from '../components/Menu';
 import type { AppState } from '../hooks/useAppState';
 import { activeAnnouncementId, activeContentIds, forcedPlaylistLabel, nowPlayingItemForDevice, nowPlayingNameForDevice, nowPlayingItemForDeviceInGroup, nowPlayingNameForDeviceInGroup } from '../api/resolve';
@@ -47,6 +47,23 @@ interface HomeScreenProps {
 type StatusFilter = 'all' | 'online' | 'offline';
 const FILTER_KEY = 'signagemadeeasy.homeFilter';
 
+const VIEW_KEY = 'signagemadeeasy.homeView';
+const VIEWS: { value: DeviceView; label: string; icon: 'list' | 'grid' | 'sliders'; hint: string }[] = [
+  { value: 'rows', label: 'Rows', icon: 'list', hint: 'Thumbnail and details' },
+  { value: 'tiles', label: 'Tiles', icon: 'grid', hint: 'Big previews in a grid' },
+  { value: 'compact', label: 'Compact', icon: 'sliders', hint: 'Dense list for many screens' },
+];
+
+function initialView(): DeviceView {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    if (v === 'tiles' || v === 'compact') return v;
+  } catch {
+    // storage unavailable — default below
+  }
+  return 'rows';
+}
+
 function initialFilter(): StatusFilter {
   try {
     const v = localStorage.getItem(FILTER_KEY);
@@ -91,7 +108,7 @@ export function HomeScreen({
   const {
     groups, devices, locations, library, renameDevice, flashDevice, restartDevice, removeDevice, toggleDeviceAnnouncement, setDeviceVideoQuality,
     setForcedPlaylist, setForcedAnnouncement, setGroupBlackout, reorderGroups, reorderDevices, setDeviceForcedPlaylist, setDeviceBlackout, clearUsbOverride,
-    blackoutAllActive, blackoutAllScreens, moveDevice, moveDevices, removeDevices, identifyDevices, restartDevices, forceContentForDevices, blackoutForDevices,
+    blackoutAllActive, blackoutAllScreens, moveDevices, removeDevices, identifyDevices, restartDevices, forceContentForDevices, blackoutForDevices,
   } = app;
 
   const [filter, setFilterState] = useState<StatusFilter>(initialFilter);
@@ -99,6 +116,12 @@ export function HomeScreen({
     setFilterState(f);
     try { localStorage.setItem(FILTER_KEY, f); } catch { /* best effort */ }
   };
+  const [view, setViewState] = useState<DeviceView>(initialView);
+  const setView = (v: DeviceView) => {
+    setViewState(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* best effort */ }
+  };
+  const currentView = VIEWS.find((v) => v.value === view) ?? VIEWS[0];
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -153,7 +176,7 @@ export function HomeScreen({
     const shown = scope.filter(matches);
     if (shown.length === 0) return null;
     return (
-      <div className="device-list">
+      <div className={`device-list view-${view}`}>
         {shown.map((device) => {
           const idx = scope.findIndex((d) => d.id === device.id);
           return (
@@ -163,8 +186,8 @@ export function HomeScreen({
               nowPlaying={group ? nowPlayingNameForDeviceInGroup(device, group, libraryById) : nowPlayingNameForDevice(device, libraryById)}
               nowPlayingItem={group ? nowPlayingItemForDeviceInGroup(device, group, libraryById) : nowPlayingItemForDevice(device, libraryById)}
               announcement={device.announcementId ? libraryById.get(device.announcementId) : undefined}
-              groups={groups}
               locations={locations}
+              view={view}
               selectMode={selectMode}
               selected={selected.has(device.id)}
               onToggleSelect={toggleSelect}
@@ -172,7 +195,6 @@ export function HomeScreen({
               canMoveDown={idx < scope.length - 1}
               onMoveUp={() => moveDeviceInScope(scope, device.id, -1)}
               onMoveDown={() => moveDeviceInScope(scope, device.id, 1)}
-              onChangeGroup={(id, groupId) => void moveDevice(id, groupId)}
               onRename={renameDevice}
               onFlash={(d) => void flashDevice(d)}
               onRestart={(d) => void restartDevice(d)}
@@ -344,9 +366,21 @@ export function HomeScreen({
               </button>
             ))}
           </div>
-          <button type="button" className={`chip${selectMode ? ' is-active' : ''}`} aria-pressed={selectMode} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
-            <Icon name={selectMode ? 'x' : 'check'} size={14} /> {selectMode ? 'Done' : 'Select'}
-          </button>
+          <div className="filter-bar-end">
+            <Menu
+              label={`View: ${currentView.label}`}
+              icon={currentView.icon}
+              compact
+              buttonClassName="chip chip-view"
+              entries={[
+                { heading: 'Show screens as' },
+                ...VIEWS.map((v) => ({ label: v.label, icon: v.icon, hint: v.hint, checked: view === v.value, onSelect: () => setView(v.value) })),
+              ]}
+            />
+            <button type="button" className={`chip${selectMode ? ' is-active' : ''}`} aria-pressed={selectMode} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
+              <Icon name={selectMode ? 'x' : 'check'} size={14} /> {selectMode ? 'Done' : 'Select'}
+            </button>
+          </div>
         </div>
       )}
 

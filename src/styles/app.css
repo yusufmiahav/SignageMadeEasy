@@ -769,7 +769,40 @@ h1 {
 .device-row-meta .is-online { color: var(--color-ok); font-weight: 600; }
 .device-row-meta .is-offline { color: var(--color-danger); font-weight: 600; }
 .device-row-controls { display: flex; align-items: center; gap: 6px; }
-.device-row-group { width: 160px; min-height: 34px; padding: 4px 8px; font-size: 13px; }
+.device-row-identify { gap: 6px; white-space: nowrap; }
+.filter-bar-end { display: inline-flex; gap: 6px; align-items: center; }
+.filter-bar-end > .chip, .filter-bar-end .chip-view { border-color: var(--row-border); background: var(--row-bg); }
+.filter-bar-end > .chip.is-active { background: var(--color-text); color: var(--color-bg); }
+.chip-view { width: 34px; padding: 0; justify-content: center; }
+
+/* Compact view: one dense line per screen, no thumbnail. */
+.device-list.view-compact { gap: 2px; }
+.device-row.view-compact { grid-template-columns: 1fr auto; padding: 4px 8px; gap: 10px; }
+.device-row.view-compact:has(.device-row-check) { grid-template-columns: auto 1fr auto; }
+.device-row.view-compact .device-row-main { flex-direction: row; align-items: center; gap: 12px; }
+.device-row.view-compact .device-row-title { flex: 0 1 auto; max-width: 45%; }
+.device-row.view-compact .device-row-name { font-size: 14px; }
+.device-row.view-compact .device-row-meta { flex: 1; }
+.device-row.view-compact .device-row-controls .btn { min-height: 30px; }
+
+/* Tiles view: a wall of big previews, controls along the bottom of each tile. */
+.device-list.view-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.device-row.view-tiles, .device-row.view-tiles:has(.device-row-check) {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px;
+}
+.device-row.view-tiles .device-row-thumb { width: 100%; border-radius: var(--radius-sm); position: relative; }
+.device-row.view-tiles .device-row-check { position: absolute; top: 14px; left: 14px; z-index: 1; width: 22px; height: 22px; }
+.device-row-thumb-status {
+  position: absolute; right: 6px; bottom: 6px; padding: 2px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, 0.7);
+}
+.device-row-thumb-status.is-online { color: #6ee7a0; }
+.device-row-thumb-status.is-offline { color: #ff8a80; }
+.device-row.view-tiles .device-row-meta { flex-wrap: wrap; row-gap: 2px; }
+.device-row.view-tiles .device-row-meta > :first-child { display: none; } /* status is on the thumbnail */
+.device-row.view-tiles .device-row-meta .truncate { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; }
+.device-row.view-tiles .device-row-controls { justify-content: space-between; margin-top: auto; }
+.device-row.view-tiles .device-row-identify { flex: 1; justify-content: center; }
 .reorder-arrows-row { flex-direction: row; }
 .reorder-arrows .btn:disabled { opacity: 0.25; }
 
@@ -778,7 +811,23 @@ h1 {
   .device-row:has(.device-row-check) { grid-template-columns: auto auto 1fr; }
   .device-row-thumb { width: 64px; }
   .device-row-controls { grid-column: 1 / -1; }
-  .device-row-group { flex: 1; width: auto; min-height: 40px !important; font-size: 14px; }
+  .device-row-controls { justify-content: flex-end; }
+  .device-row-identify { min-height: 40px; margin-right: auto; padding: 0 14px; }
+  .device-row-controls .btn-icon { min-width: 40px; min-height: 40px; }
+  .device-list.view-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .device-row.view-tiles { padding: 6px; gap: 6px; }
+  .device-row.view-tiles .device-row-identify { min-height: 36px; padding: 0 6px; }
+  .device-row.view-tiles .device-row-identify-label { display: none; }
+  .device-row.view-tiles .reorder-arrows-row .btn { width: 32px; height: 36px; }
+  .device-row.view-tiles .device-row-name { font-size: 13px; }
+  .device-row.view-compact { grid-template-columns: 1fr auto; gap: 6px; padding: 4px 6px; }
+  .device-row.view-compact:has(.device-row-check) { grid-template-columns: auto 1fr auto; }
+  .device-row.view-compact .device-row-controls { grid-column: auto; }
+  .device-row.view-compact .device-row-main { flex-direction: column; align-items: stretch; gap: 1px; }
+  .device-row.view-compact .device-row-title { max-width: none; }
+  .device-row.view-compact .device-row-identify-label { display: none; }
+  .device-row.view-compact .reorder-arrows-row .btn { width: 34px; height: 40px; }
+  .device-row.view-compact .device-row-identify { flex: 0 0 auto; width: 40px; padding: 0; }
   .reorder-arrows-row .btn { width: 40px; height: 40px; }
   .group-empty { padding-left: 0; }
 }
