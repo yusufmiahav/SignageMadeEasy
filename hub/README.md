@@ -160,10 +160,13 @@ SIGNAGE_PIN=your-new-pin
 
 then run `docker compose -f hub/docker-compose.yml up -d`. Changing the PIN logs out
 every existing session immediately (the PIN is part of the session signature).
+Note: upgrading to the version that introduced this logs everyone out once.
 
 **Wrong-PIN lockout**: after 5 wrong PINs from one address, logins from that
 address are refused for a minute, doubling on each further lockout (up to an hour).
-Restarting the hub clears lockouts.
+Restarting the hub clears lockouts. Behind an HTTPS reverse proxy, set
+`SIGNAGE_TRUST_PROXY=loopback` (or the proxy's IP) so the lockout applies to the real
+client address rather than locking out everyone who comes through the proxy.
 
 **Cross-origin access**: the hub serves the control app itself, so browsers on other
 sites get no API access. If you run the Vite dev server against a hub, allow it

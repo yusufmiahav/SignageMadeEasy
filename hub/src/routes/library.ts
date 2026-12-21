@@ -45,7 +45,7 @@ export const UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
 // later served with from /uploads), so without this an .html file sent to the
 // image route would be stored and served as a web page from the hub's own origin.
 const ALLOWED_EXTENSIONS = {
-  image: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.avif'],
+  image: ['.png', '.jpg', '.jpeg', '.jfif', '.pjpeg', '.gif', '.webp', '.bmp', '.ico', '.svg', '.avif'],
   video: ['.mp4', '.mov', '.m4v', '.avi', '.mkv', '.webm', '.wmv', '.flv', '.3gp', '.mpeg', '.mpg', '.ts', '.ogv'],
   pdf: ['.pdf'],
   pptx: ['.ppt', '.pptx'],

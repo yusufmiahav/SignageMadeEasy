@@ -314,9 +314,10 @@ export function useAppState() {
   // no way back. Bulk callers that already asked once pass confirmed = true.
   const removeLibraryItem = useCallback(async (id: string, confirmed = false) => {
     const item = library.find((i) => i.id === id);
-    if (!confirmed && !window.confirm(`Delete "${item?.name ?? 'this item'}" from the library? It will also be taken off every playlist and schedule that uses it.`)) return;
+    if (!confirmed && !window.confirm(`Delete "${item?.name ?? 'this item'}" from the library? It will also be taken off every playlist and schedule that uses it.`)) return false;
     await api.removeLibraryItem(id);
     await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
+    return true;
   }, [library, refreshLibrary, refreshGroups, refreshDevices]);
 
   // Bulk delete from the Library screen's multi-select mode — one refresh at the end
@@ -346,10 +347,11 @@ export function useAppState() {
   }, [refreshFolders]);
 
   const removeFolder = useCallback(async (id: string, confirmed = false) => {
-    if (!confirmed && !window.confirm('Delete this folder? Anything inside it moves up a level — no content is deleted.')) return;
+    if (!confirmed && !window.confirm('Delete this folder? Anything inside it moves up a level — no content is deleted.')) return false;
     await api.removeFolder(id);
     await Promise.all([refreshFolders(), refreshLibrary()]);
     showToast('Folder deleted — contents moved up a level');
+    return true;
   }, [refreshFolders, refreshLibrary, showToast]);
 
   // ---- Locations ----
@@ -395,7 +397,7 @@ export function useAppState() {
 
   const deleteGroup = useCallback(async (id: string) => {
     const group = groups.find((g) => g.id === id);
-    if (!window.confirm(`Delete the group "${group?.name ?? ''}"? Its playlist and schedule are deleted too.`)) return true;
+    if (!window.confirm(`Delete the group "${group?.name ?? ''}"? Its playlist and schedule are deleted too.`)) return false;
     const ok = await api.deleteGroup(id);
     if (ok) await refreshGroups();
     return ok;
@@ -428,6 +430,7 @@ export function useAppState() {
   }, [refreshGroups]);
 
   const removeEvent = useCallback(async (groupId: string, eventId: string) => {
+    if (!window.confirm('Delete this scheduled event?')) return;
     await api.removeEvent(groupId, eventId);
     await refreshGroups();
   }, [refreshGroups]);
@@ -554,6 +557,7 @@ export function useAppState() {
   }, [refreshGroups]);
 
   const removeAnnouncementSchedule = useCallback(async (groupId: string, scheduleId: string) => {
+    if (!window.confirm('Delete this announcement schedule?')) return;
     await api.removeAnnouncementSchedule(groupId, scheduleId);
     await refreshGroups();
   }, [refreshGroups]);
@@ -672,6 +676,7 @@ export function useAppState() {
   }, [refreshDevices]);
 
   const removeDeviceEvent = useCallback(async (deviceId: string, eventId: string) => {
+    if (!window.confirm('Delete this scheduled event?')) return;
     await api.removeDeviceEvent(deviceId, eventId);
     await refreshDevices();
   }, [refreshDevices]);

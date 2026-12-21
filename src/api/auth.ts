@@ -4,16 +4,19 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL as string | undefined;
 export const authGateEnabled = BASE_URL !== undefined;
 
-export async function checkAuthStatus(): Promise<boolean> {
-  if (!authGateEnabled) return true;
+async function fetchAuthStatus(): Promise<{ authenticated: boolean; defaultPin?: boolean }> {
   try {
     const res = await fetch(`${BASE_URL}/api/auth/status`, { credentials: 'include' });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { authenticated: boolean };
-    return data.authenticated;
+    if (!res.ok) return { authenticated: false };
+    return (await res.json()) as { authenticated: boolean; defaultPin?: boolean };
   } catch {
-    return false;
+    return { authenticated: false };
   }
+}
+
+export async function checkAuthStatus(): Promise<boolean> {
+  if (!authGateEnabled) return true;
+  return (await fetchAuthStatus()).authenticated;
 }
 
 export async function login(pin: string): Promise<{ ok: boolean; error?: string }> {
@@ -37,12 +40,5 @@ export async function logout(): Promise<void> {
 /** True while the hub is still on its built-in default PIN — drives DefaultPinBanner. */
 export async function isUsingDefaultPin(): Promise<boolean> {
   if (!authGateEnabled) return false;
-  try {
-    const res = await fetch(`${BASE_URL}/api/auth/status`, { credentials: 'include' });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { defaultPin?: boolean };
-    return data.defaultPin === true;
-  } catch {
-    return false;
-  }
+  return (await fetchAuthStatus()).defaultPin === true;
 }

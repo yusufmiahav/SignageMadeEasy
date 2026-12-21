@@ -32,7 +32,7 @@ export function EventRow({ event, onRemove, onDuplicate }: EventRowProps) {
       <button type="button" className="btn btn-ghost btn-icon" aria-label="Duplicate event" onClick={onDuplicate}>
         <Icon name="copy" size={13} />
       </button>
-      <button type="button" className="btn btn-ghost btn-icon" aria-label="Delete event" title="Delete event" onClick={() => { if (window.confirm('Delete this scheduled event?')) onRemove(); }}>
+      <button type="button" className="btn btn-ghost btn-icon" aria-label="Delete event" title="Delete event" onClick={onRemove}>
         <Icon name="trash" size={13} />
       </button>
     </div>

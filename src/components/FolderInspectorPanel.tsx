@@ -14,9 +14,10 @@ interface FolderInspectorPanelProps {
   onOpenFolder: (id: string) => void;
   onOpenItem: (item: LibraryItem) => void;
   onRenameFolder: (id: string, name: string) => void;
-  onDeleteFolder: (id: string) => void;
+  /** Resolves false when the user cancelled the confirmation — the panel then stays open. */
+  onDeleteFolder: (id: string) => void | Promise<boolean | void>;
   onMoveFolder: (folder: Folder) => void;
-  onRemoveItem: (id: string) => void;
+  onRemoveItem: (id: string) => void | Promise<boolean | void>;
   onRenameItem: (id: string, name: string) => void;
   onSetItemTags: (id: string, tags: string[]) => void;
   onConfigureItem: (item: LibraryItem) => void;
@@ -165,8 +166,7 @@ export function FolderInspectorPanel({
               style={{ fontSize: 12 }}
               title="Delete folder — contents move up a level, nothing inside is deleted"
               onClick={() => {
-                onDeleteFolder(folder.id);
-                onClose();
+                void Promise.resolve(onDeleteFolder(folder.id)).then((removed) => { if (removed !== false) onClose(); });
               }}
             >
               <Icon name="trash" size={12} /> Delete

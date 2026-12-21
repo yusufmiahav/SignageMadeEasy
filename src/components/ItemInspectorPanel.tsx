@@ -9,7 +9,8 @@ interface ItemInspectorPanelProps {
   folders: Folder[];
   onClose: () => void;
   onOpenFolder: (id: string) => void;
-  onRemove: (id: string) => void;
+  /** Resolves false when the user cancelled the confirmation — the panel then stays open. */
+  onRemove: (id: string) => void | Promise<boolean | void>;
   onRename: (id: string, name: string) => void;
   onSetTags: (id: string, tags: string[]) => void;
   onConfigure: (item: LibraryItem) => void;
@@ -152,8 +153,7 @@ export function ItemInspectorPanel({ item, folders, onClose, onOpenFolder, onRem
               className="btn btn-secondary"
               style={{ fontSize: 12 }}
               onClick={() => {
-                onRemove(item.id);
-                onClose();
+                void Promise.resolve(onRemove(item.id)).then((removed) => { if (removed !== false) onClose(); });
               }}
             >
               <Icon name="trash" size={12} /> Remove

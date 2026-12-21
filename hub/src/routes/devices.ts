@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isIPv4 } from 'node:net';
 import { Router, type Request } from 'express';
 import * as store from '../store.js';
 import * as piAgent from '../piAgent.js';
@@ -44,7 +45,7 @@ devicesRouter.post('/:id/heartbeat', (req, res) => {
   // this route has no login, so only accept something that's plainly an IPv4
   // address — never an arbitrary hostname/URL the hub would later send commands to.
   const reported = req.body?.ip;
-  const ip = typeof reported === 'string' && /^(\d{1,3}\.){3}\d{1,3}$/.test(reported) ? reported : (req.ip ?? device.ip);
+  const ip = typeof reported === 'string' && isIPv4(reported) ? reported : (req.ip ?? device.ip);
   const { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable } = req.body ?? {};
   store.recordHeartbeat(req.params.id, ip, { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable });
   res.status(204).end();

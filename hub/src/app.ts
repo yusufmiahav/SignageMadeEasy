@@ -23,6 +23,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // Behind an HTTPS reverse proxy every request arrives from the proxy's address,
+  // which would make the per-IP login lockout (auth.ts) lock out everyone at once.
+  // SIGNAGE_TRUST_PROXY (e.g. "loopback" or the proxy's IP) makes req.ip the real
+  // client address from X-Forwarded-For. Off by default: trusting that header
+  // without a proxy would let anyone fake their address and dodge the lockout.
+  if (process.env.SIGNAGE_TRUST_PROXY) app.set('trust proxy', process.env.SIGNAGE_TRUST_PROXY);
 
   // Baseline security headers on every response. The control app is served from
   // this same origin, so it never needs to be framed by another site (clickjacking)

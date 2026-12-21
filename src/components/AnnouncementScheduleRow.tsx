@@ -17,7 +17,7 @@ export function AnnouncementScheduleRow({ schedule, announcementName, onRemove }
           {formatRange(schedule.startDate, schedule.endDate)} · {schedule.startTime}–{schedule.endTime} daily
         </div>
       </div>
-      <button type="button" className="btn btn-ghost btn-icon" aria-label="Delete schedule" title="Delete schedule" onClick={() => { if (window.confirm('Delete this announcement schedule?')) onRemove(); }}>
+      <button type="button" className="btn btn-ghost btn-icon" aria-label="Delete schedule" title="Delete schedule" onClick={onRemove}>
         <Icon name="trash" size={13} />
       </button>
     </div>

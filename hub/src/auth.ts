@@ -97,7 +97,10 @@ export function checkPin(pin: string): boolean {
 const MAX_FAILURES = 5;
 const BASE_LOCK_MS = 60_000;
 const MAX_LOCK_MS = 60 * 60_000;
-const attempts = new Map<string, { failures: number; lockedUntil: number; lockouts: number }>();
+// Failures older than FAILURE_WINDOW_MS are forgotten, so occasional typos spread
+// over weeks never add up to a lockout.
+const FAILURE_WINDOW_MS = 15 * 60_000;
+const attempts = new Map<string, { failures: number; lockedUntil: number; lockouts: number; lastFailure: number }>();
 
 export function loginLockedFor(ip: string): number {
   const rec = attempts.get(ip);
@@ -106,7 +109,9 @@ export function loginLockedFor(ip: string): number {
 }
 
 export function recordLoginFailure(ip: string): void {
-  const rec = attempts.get(ip) ?? { failures: 0, lockedUntil: 0, lockouts: 0 };
+  const rec = attempts.get(ip) ?? { failures: 0, lockedUntil: 0, lockouts: 0, lastFailure: 0 };
+  if (Date.now() - rec.lastFailure > FAILURE_WINDOW_MS) rec.failures = 0;
+  rec.lastFailure = Date.now();
   rec.failures++;
   if (rec.failures >= MAX_FAILURES) {
     rec.lockedUntil = Date.now() + Math.min(MAX_LOCK_MS, BASE_LOCK_MS * 2 ** rec.lockouts);

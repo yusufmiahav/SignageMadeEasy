@@ -541,7 +541,7 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
               onOpenFolder={(id) => setOpened({ type: 'folder', id })}
               onOpenItem={(item) => setOpened({ type: 'item', id: item.id })}
               onRenameFolder={renameFolder}
-              onDeleteFolder={(id) => void removeFolder(id)}
+              onDeleteFolder={(id) => removeFolder(id)}
               onMoveFolder={setMoveFolderTarget}
               onRemoveItem={removeLibraryItem}
               onRenameItem={renameLibraryItem}
@@ -577,7 +577,7 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
             onConfigureItem={onConfigureTflItem}
             onPreviewItem={onPreviewContent}
             onRenameFolder={renameFolder}
-            onDeleteFolder={(id) => void removeFolder(id)}
+            onDeleteFolder={(id) => removeFolder(id)}
             onMoveFolder={setMoveFolderTarget}
             onOpenFolder={(id) => setOpened({ type: 'folder', id })}
             onOpenItem={(item) => setOpened({ type: 'item', id: item.id })}
