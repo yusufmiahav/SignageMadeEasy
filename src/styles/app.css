@@ -885,13 +885,6 @@ button.calendar-cell.has-event { background: var(--color-accent-100); color: var
   .chip { padding: 4px 9px; font-size: 12px; gap: 4px; }
   .filter-bar { flex-wrap: nowrap; }
 }
-.search-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--color-divider); min-width: 0; }
-.search-row-ip-inline { display: none; }
-@media (max-width: 767px) {
-  .search-row-ip, .search-row-status { display: none !important; } /* the dot already shows status; IP moves under the name */
-  .search-row-ip-inline { display: inline; }
-  .search-row .tag { font-size: 10px; }
-}
 
 /* — batch confirmation + IP editor popups — */
 .batch-confirm { display: flex; flex-direction: column; gap: 8px; }
@@ -908,3 +901,12 @@ button.calendar-cell.has-event { background: var(--color-accent-100); color: var
 .batch-ip-row .input { min-height: 38px; font-variant-numeric: tabular-nums; }
 .input.is-invalid { border-color: var(--color-danger); }
 @media (max-width: 420px) { .batch-ip-row { grid-template-columns: 1fr 140px; } }
+
+/* — Home search — */
+.home-search { position: relative; display: flex; align-items: center; }
+.home-search > svg { position: absolute; left: 12px; opacity: 0.55; pointer-events: none; }
+.home-search .input { flex: 1; padding-left: 38px; padding-right: 96px; min-height: 42px; }
+.home-search .input::-webkit-search-cancel-button { display: none; }
+.home-search .btn-icon { position: absolute; right: 4px; }
+.home-search-count { position: absolute; right: 44px; font-size: 12px; color: var(--muted); pointer-events: none; font-variant-numeric: tabular-nums; }
+.batch-ip-row .status-dot { display: inline-block; vertical-align: middle; margin-right: 6px; }

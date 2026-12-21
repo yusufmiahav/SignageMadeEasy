@@ -139,8 +139,26 @@ export function HomeScreen({
   const isUnfiled = (locationId: string | null) => !locationId || !locationIds.has(locationId);
   const isEmpty = locations.length === 0 && groups.length === 0 && devices.length === 0;
 
-  const onlineCount = devices.filter((d) => d.status === 'online').length;
-  const matches = (d: Device) => filter === 'all' || (filter === 'online' ? d.status === 'online' : d.status !== 'online');
+  
+  // Search: name, IP or MAC of the screen, or the name of its group or location —
+  // so "canteen" finds every screen in the Canteen group.
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const groupNameById = new Map(groups.map((g) => [g.id, g.name.toLowerCase()]));
+  const locationNameById = new Map(locations.map((l) => [l.id, l.name.toLowerCase()]));
+  const matchesQuery = (d: Device) => {
+    if (!q) return true;
+    const group = d.groupId ? groups.find((g) => g.id === d.groupId) : undefined;
+    const locId = group ? group.locationId : d.locationId;
+    return [d.name.toLowerCase(), d.ip, d.mac?.toLowerCase() ?? '', d.groupId ? groupNameById.get(d.groupId) ?? '' : '', locId ? locationNameById.get(locId) ?? '' : '']
+      .some((field) => field.includes(q));
+  };
+  const matchesStatus = (d: Device) => filter === 'all' || (filter === 'online' ? d.status === 'online' : d.status !== 'online');
+  const matches = (d: Device) => matchesQuery(d) && matchesStatus(d);
+  /** True while a search or status filter hides some screens — empty sections are then dropped. */
+  const narrowed = filter !== 'all' || q !== '';
+  const searchedDevices = devices.filter(matchesQuery);
+  const onlineCount = searchedDevices.filter((d) => d.status === 'online').length;
   const visibleDevices = devices.filter(matches);
   // Selection only ever applies to what's on screen — switching the filter drops
   // anything that's now hidden, so a batch action never hits a screen you can't see.
@@ -231,7 +249,7 @@ export function HomeScreen({
   const renderGroupSection = (group: Group, scopeGroups: Group[]) => {
     const index = scopeGroups.findIndex((g) => g.id === group.id);
     const groupDevices = devices.filter((d) => d.groupId === group.id);
-    if (filter !== 'all' && !groupDevices.some(matches)) return null;
+    if (narrowed && !groupDevices.some(matches)) return null;
     const active = activeContentIds(group);
     const forcedLabel = forcedPlaylistLabel(group.forcedPlaylist, libraryById);
     const activeAnnId = activeAnnouncementId(group);
@@ -287,7 +305,7 @@ export function HomeScreen({
   };
 
   const renderStandalone = (list: Device[], title: string) => {
-    if (list.length === 0 || (filter !== 'all' && !list.some(matches))) return null;
+    if (list.length === 0 || (narrowed && !list.some(matches))) return null;
     return (
       <section className="group-section">
         <div className="group-head">
@@ -441,12 +459,33 @@ export function HomeScreen({
       )}
 
       {!isEmpty && (
+        <div className="home-search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            className="input"
+            placeholder="Search screens, IPs, groups or locations"
+            aria-label="Search screens"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
+          />
+          {query && (
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Clear search" onClick={() => setQuery('')}>
+              <Icon name="x" size={15} />
+            </button>
+          )}
+          {q && <span className="home-search-count" aria-live="polite">{visibleDevices.length} found</span>}
+        </div>
+      )}
+
+      {!isEmpty && (
         <div className="filter-bar">
           <div className="chip-group" role="radiogroup" aria-label="Show screens">
             {([
-              ['all', 'All', devices.length],
+              ['all', 'All', searchedDevices.length],
               ['online', 'Online', onlineCount],
-              ['offline', 'Offline', devices.length - onlineCount],
+              ['offline', 'Offline', searchedDevices.length - onlineCount],
             ] as const).map(([value, label, count]) => (
               <button
                 key={value}
@@ -485,8 +524,13 @@ export function HomeScreen({
           <p className="text-muted" style={{ margin: 0 }}>No screens, groups, or locations yet.</p>
           <button type="button" className="btn btn-primary" onClick={onAddScreen}>Add a screen</button>
         </div>
-      ) : visibleDevices.length === 0 && filter !== 'all' ? (
-        <p className="text-muted">No {filter} screens right now.</p>
+      ) : visibleDevices.length === 0 && narrowed ? (
+        <div className="empty-state">
+          <p className="text-muted" style={{ margin: 0 }}>
+            {q ? <>No {filter === 'all' ? '' : `${filter} `}screens match “{query.trim()}”.</> : <>No {filter} screens right now.</>}
+          </p>
+          {q && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuery('')}>Clear search</button>}
+        </div>
       ) : (
         <>
           {locations.map((location) => {
@@ -496,7 +540,7 @@ export function HomeScreen({
               ...locationGroups.map((group) => renderGroupSection(group, locationGroups)),
               renderStandalone(locationDevices, 'Screens without a group'),
             ].filter(Boolean);
-            if (filter !== 'all' && sections.length === 0) return null;
+            if (narrowed && sections.length === 0) return null;
             const locDevices = devices.filter((d) => (d.groupId ? locationGroups.some((g) => g.id === d.groupId) : d.locationId === location.id));
             return (
               <section key={location.id} className="location-section">
@@ -525,7 +569,7 @@ export function HomeScreen({
       {selectMode && (
         <div className="batch-bar" role="region" aria-label="Batch actions">
           <span className="batch-count"><strong>{selectedIds.length}</strong> selected</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleDevices.map((d) => d.id)))}>Select all{filter === 'all' ? '' : ` ${filter}`}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleDevices.map((d) => d.id)))}>Select all{narrowed ? ' shown' : ''}</button>
           <button type="button" className="btn btn-ghost btn-sm" disabled={selectedIds.length === 0} onClick={() => setSelected(new Set())}>None</button>
           <select
             className="input batch-move"

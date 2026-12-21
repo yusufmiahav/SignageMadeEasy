@@ -5,16 +5,15 @@ import { OfflineAlertBanner } from '../OfflineAlertBanner';
 import { DefaultPinBanner } from '../DefaultPinBanner';
 import type { Device } from '../../api/types';
 
-export type Tab = 'home' | 'library' | 'schedule' | 'announcements' | 'search' | 'settings';
+export type Tab = 'home' | 'library' | 'schedule' | 'announcements' | 'settings';
 
-// `short` is the phone tab-bar label — six tabs share ~390px, so the longest
+// `short` is the phone tab-bar label — five tabs share ~390px, so the longest
 // name gets a shorter word instead of being cut off with an ellipsis.
 const TABS: { id: Tab; label: string; short?: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'library', label: 'Library', icon: 'image' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
   { id: 'announcements', label: 'Announcements', short: 'Announce', icon: 'messageCircle' },
-  { id: 'search', label: 'Search', icon: 'search' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
 ];
 

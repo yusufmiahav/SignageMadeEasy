@@ -4,7 +4,6 @@ import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { ScheduleScreen } from './screens/ScheduleScreen';
 import { AnnouncementsScreen } from './screens/AnnouncementsScreen';
-import { SearchScreen } from './screens/SearchScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { Toast } from './components/Toast';
 import { PairDeviceDialog } from './components/dialogs/PairDeviceDialog';
@@ -181,17 +180,6 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             app={app}
             onOpenForceAnnouncement={(groupId) => setDialog({ type: 'forceAnnouncement', groupId })}
             onOpenAddSchedule={(groupId) => setDialog({ type: 'addAnnouncementSchedule', groupId })}
-          />
-        )}
-        {tab === 'search' && (
-          <SearchScreen
-            app={app}
-            onOpenDevicePreview={(device) => setDialog({ type: 'previewDevice', device })}
-            onForceContentForDevice={(deviceId) => setDialog({ type: 'forceContentDevice', deviceId })}
-            onOpenBlackoutForDevice={(deviceId) => setDialog({ type: 'blackoutDevice', deviceId })}
-            onForceContentForDevices={(deviceIds) => setDialog({ type: 'forceContentDevices', deviceIds })}
-            onOpenBlackoutForDevices={(deviceIds) => setDialog({ type: 'blackoutDevices', deviceIds })}
-            onJumpToHome={(target) => { setHomeScrollTarget(target); setTab('home'); }}
           />
         )}
         {tab === 'settings' && (
