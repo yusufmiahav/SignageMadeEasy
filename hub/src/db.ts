@@ -132,6 +132,8 @@ if (!hasMac) db.exec('ALTER TABLE devices ADD COLUMN mac TEXT');
 const libraryCols = (db.prepare("PRAGMA table_info(library)").all() as { name: string }[]).map((c) => c.name);
 if (!libraryCols.includes('fullUrl')) db.exec('ALTER TABLE library ADD COLUMN fullUrl TEXT');
 if (!libraryCols.includes('transcodeStatus')) db.exec('ALTER TABLE library ADD COLUMN transcodeStatus TEXT');
+// Locked items are skipped by "Clear unused" and can't be deleted until unlocked.
+if (!libraryCols.includes('locked')) db.exec('ALTER TABLE library ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
 
 // Same reasoning, for hubs deployed before per-screen video quality existed — every
 // existing screen defaults to 'auto' (the capped copy), matching this project's

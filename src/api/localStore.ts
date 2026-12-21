@@ -1,4 +1,5 @@
 import type { ActionEvent, AnnouncementSchedule, AppData, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
+import { libraryUsage } from './libraryUsage';
 import type { DevicePreview, DiscoveredDevice, SignageApiClient } from './client';
 
 const STORAGE_KEY = 'signagemadeeasy.data.v1';
@@ -330,7 +331,27 @@ class LocalStoreClient implements SignageApiClient {
     this.persist();
   }
 
+  async setLibraryItemLocked(id: string, locked: boolean): Promise<void> {
+    const item = this.data.library.find((i) => i.id === id);
+    if (item) item.locked = locked || undefined;
+    this.persist();
+  }
+
+  async clearUnusedLibrary(ids: string[]): Promise<{ removed: string[]; kept: string[] }> {
+    const usage = libraryUsage(this.data.groups, this.data.devices);
+    const removed: string[] = [];
+    const kept: string[] = [];
+    for (const id of ids) {
+      const item = this.data.library.find((i) => i.id === id);
+      if (!item || item.locked || usage.has(id)) { kept.push(id); continue; }
+      await this.removeLibraryItem(id);
+      removed.push(id);
+    }
+    return { removed, kept };
+  }
+
   async removeLibraryItem(id: string): Promise<void> {
+    if (this.data.library.find((i) => i.id === id)?.locked) throw new Error('This item is locked. Unlock it before deleting.');
     this.data.library = this.data.library.filter((i) => i.id !== id);
     for (const g of this.data.groups) {
       g.defaultPlaylist = g.defaultPlaylist.filter((libId) => libId !== id);

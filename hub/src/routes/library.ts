@@ -265,8 +265,39 @@ libraryRouter.post('/tfl-arrivals', (req, res) => {
   res.status(201).json(item);
 });
 
+/** Which places use each item — see store.libraryUsage. Items not listed are unused. */
+libraryRouter.get('/usage', (_req, res) => {
+  res.json(store.libraryUsage());
+});
+
+/**
+ * Deletes the given items, but only those that are still unused and unlocked when
+ * the request arrives — the list is what the user confirmed, and this re-checks it
+ * so something scheduled in the meantime (or locked from another tab) is kept.
+ */
+libraryRouter.post('/clear-unused', (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+    return res.status(400).json({ error: 'ids must be an array of library item ids' });
+  }
+  const usage = store.libraryUsage();
+  const existing = new Set(store.listLibrary().map((i) => i.id));
+  const removed: string[] = [];
+  const kept: string[] = [];
+  for (const id of new Set(ids as string[])) {
+    if (!existing.has(id) || store.isLibraryItemLocked(id) || usage[id]?.length) { kept.push(id); continue; }
+    deleteItemAndFiles(id);
+    removed.push(id);
+  }
+  res.json({ removed, kept });
+});
+
 libraryRouter.patch('/:id', (req, res) => {
-  const { durationSec, name, tags, folderId, ndiSourceName, tflModes, tflStations } = req.body ?? {};
+  const { durationSec, name, tags, folderId, ndiSourceName, tflModes, tflStations, locked } = req.body ?? {};
+  if (locked !== undefined) {
+    if (typeof locked !== 'boolean') return res.status(400).json({ error: 'locked must be true or false' });
+    store.setLibraryItemLocked(req.params.id, locked);
+  }
   if (durationSec !== undefined) {
     if (typeof durationSec !== 'number' || !Number.isFinite(durationSec) || durationSec < 1) {
       return res.status(400).json({ error: 'durationSec must be a positive number' });
@@ -321,7 +352,22 @@ libraryRouter.patch('/:id', (req, res) => {
   res.status(204).end();
 });
 
+/** Removes the item everywhere, then deletes its uploaded files (only ones no other item shares). */
+function deleteItemAndFiles(id: string): void {
+  const files = store.filesOnlyUsedBy(id);
+  store.removeLibraryItem(id);
+  for (const name of files) {
+    const full = path.resolve(UPLOADS_DIR, name);
+    // Never step outside the uploads folder, whatever the stored URL says.
+    if (path.dirname(full) !== path.resolve(UPLOADS_DIR)) continue;
+    fs.rmSync(full, { force: true });
+  }
+}
+
 libraryRouter.delete('/:id', (req, res) => {
-  store.removeLibraryItem(req.params.id);
+  if (store.isLibraryItemLocked(req.params.id)) {
+    return res.status(409).json({ error: 'This item is locked. Unlock it before deleting.' });
+  }
+  deleteItemAndFiles(req.params.id);
   res.status(204).end();
 });

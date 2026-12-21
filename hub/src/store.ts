@@ -27,12 +27,14 @@ interface LibraryRow {
   tflStations: string | null;
   folderId: string | null;
   createdAt: number | null;
+  locked: number | null;
 }
-const LIBRARY_COLUMNS = 'id, name, type, size, duration, durationSec, thumb, text, pageCount, fullUrl, posterUrl, transcodeStatus, tags, ndiSourceName, tflModes, tflStopPointId, tflStopPointName, tflArrivalLines, tflStations, folderId, createdAt';
+const LIBRARY_COLUMNS = 'id, name, type, size, duration, durationSec, thumb, text, pageCount, fullUrl, posterUrl, transcodeStatus, tags, ndiSourceName, tflModes, tflStopPointId, tflStopPointName, tflArrivalLines, tflStations, folderId, createdAt, locked';
 
 function rowToLibraryItem(r: LibraryRow): LibraryItem {
   const item: LibraryItem = { id: r.id, name: r.name, type: r.type, tags: r.tags ? JSON.parse(r.tags) : [] };
   if (r.folderId != null) item.folderId = r.folderId;
+  if (r.locked) item.locked = true;
   if (r.createdAt != null) item.createdAt = r.createdAt;
   if (r.size != null) item.size = r.size;
   if (r.duration != null) item.duration = r.duration;
@@ -109,6 +111,62 @@ export function setVideoTranscodeResult(id: string, status: 'done' | 'failed', c
   } else {
     db.prepare('UPDATE library SET transcodeStatus = ? WHERE id = ?').run(status, id);
   }
+}
+
+export function setLibraryItemLocked(id: string, locked: boolean): void {
+  db.prepare('UPDATE library SET locked = ? WHERE id = ?').run(locked ? 1 : 0, id);
+}
+
+export function isLibraryItemLocked(id: string): boolean {
+  const row = db.prepare('SELECT locked FROM library WHERE id = ?').get(id) as { locked: number } | undefined;
+  return !!row?.locked;
+}
+
+/**
+ * Where each library item is used, as readable labels ("Reception playlist",
+ * "Lobby left schedule: Christmas"). Checks exactly the references
+ * removeLibraryItem below cleans up, so "unused" here means deleting it changes
+ * nothing on any screen. Items with no entry are unused.
+ */
+export function libraryUsage(): Record<string, string[]> {
+  const usage: Record<string, string[]> = {};
+  const add = (id: string | null | undefined, label: string) => {
+    if (!id) return;
+    (usage[id] ??= []).includes(label) || usage[id].push(label);
+  };
+  const groups = db.prepare('SELECT id, name, defaultPlaylist, forcedPlaylist, forcedContentId, forcedAnnouncementId FROM groups_').all() as { id: string; name: string; defaultPlaylist: string; forcedPlaylist: string | null; forcedContentId: string | null; forcedAnnouncementId: string | null }[];
+  const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  for (const g of groups) {
+    (JSON.parse(g.defaultPlaylist) as string[]).forEach((id) => add(id, `${g.name} playlist`));
+    parseForcedPlaylist(g).forEach((id) => add(id, `${g.name} override`));
+    add(g.forcedAnnouncementId, `${g.name} announcement`);
+  }
+  const devices = db.prepare('SELECT id, name, announcementId, defaultPlaylist, forcedPlaylist, forcedContentId FROM devices').all() as { id: string; name: string; announcementId: string | null; defaultPlaylist: string; forcedPlaylist: string | null; forcedContentId: string | null }[];
+  const deviceName = new Map(devices.map((d) => [d.id, d.name]));
+  for (const d of devices) {
+    (JSON.parse(d.defaultPlaylist) as string[]).forEach((id) => add(id, `${d.name} playlist`));
+    parseForcedPlaylist(d).forEach((id) => add(id, `${d.name} override`));
+    add(d.announcementId, `${d.name} announcement`);
+  }
+  const events = db.prepare('SELECT groupId, deviceId, name, libIds FROM events').all() as { groupId: string | null; deviceId: string | null; name: string; libIds: string }[];
+  for (const e of events) {
+    const owner = (e.groupId && groupName.get(e.groupId)) || (e.deviceId && deviceName.get(e.deviceId)) || 'Schedule';
+    (JSON.parse(e.libIds) as string[]).forEach((id) => add(id, `${owner} schedule: ${e.name}`));
+  }
+  const annSchedules = db.prepare('SELECT groupId, announcementId FROM announcement_schedules').all() as { groupId: string; announcementId: string }[];
+  for (const a of annSchedules) add(a.announcementId, `${groupName.get(a.groupId) ?? 'Group'} announcement schedule`);
+  return usage;
+}
+
+/** The /uploads/ files only this item points at — safe to delete from disk along with it. */
+export function filesOnlyUsedBy(id: string): string[] {
+  const row = db.prepare('SELECT thumb, fullUrl, posterUrl FROM library WHERE id = ?').get(id) as { thumb: string | null; fullUrl: string | null; posterUrl: string | null } | undefined;
+  if (!row) return [];
+  const others = db.prepare('SELECT COUNT(*) AS n FROM library WHERE id != ? AND (thumb = ? OR fullUrl = ? OR posterUrl = ?)');
+  return [...new Set([row.thumb, row.fullUrl, row.posterUrl])]
+    .filter((u): u is string => !!u && u.startsWith('/uploads/'))
+    .filter((u) => (others.get(id, u, u, u) as { n: number }).n === 0)
+    .map((u) => u.slice('/uploads/'.length));
 }
 
 export function removeLibraryItem(id: string): void {
@@ -1246,8 +1304,8 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
   });
 
   const insertLibrary = db.prepare(
-    'INSERT INTO library (id, name, type, size, duration, durationSec, thumb, text, pageCount, fullUrl, transcodeStatus, tags, ndiSourceName, tflModes, tflStations, folderId, sortOrder, createdAt) ' +
-    'VALUES (@id,@name,@type,@size,@duration,@durationSec,@thumb,@text,@pageCount,@fullUrl,@transcodeStatus,@tags,@ndiSourceName,@tflModes,@tflStations,@folderId,@sortOrder,@createdAt)',
+    'INSERT INTO library (id, name, type, size, duration, durationSec, thumb, text, pageCount, fullUrl, transcodeStatus, tags, ndiSourceName, tflModes, tflStations, folderId, sortOrder, createdAt, locked) ' +
+    'VALUES (@id,@name,@type,@size,@duration,@durationSec,@thumb,@text,@pageCount,@fullUrl,@transcodeStatus,@tags,@ndiSourceName,@tflModes,@tflStations,@folderId,@sortOrder,@createdAt,@locked)',
   );
   backup.library.forEach((item, i) => {
     insertLibrary.run({
@@ -1259,6 +1317,7 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
       tflModes: item.tflModes ? JSON.stringify(item.tflModes) : null,
       tflStations: item.tflStations ? JSON.stringify(item.tflStations) : null,
       folderId: item.folderId ?? null,
+      locked: item.locked ? 1 : 0,
       sortOrder: i,
       // Preserves the original "added on" date when the backup has one; a backup
       // taken before this field existed has no truthful answer, so this falls back

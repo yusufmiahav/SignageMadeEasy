@@ -50,6 +50,10 @@ export interface SignageApiClient {
   /** Reconfigures an existing 'tfl-arrivals' item's whole station list (add/remove a station, or change one's line filter) — a full replace, same as at creation time. */
   setTflStations(id: string, tflStations: TflStationConfig[]): Promise<void>;
   removeLibraryItem(id: string): Promise<void>;
+  /** Locked items are skipped by clearUnusedLibrary and refuse to be deleted until unlocked. */
+  setLibraryItemLocked(id: string, locked: boolean): Promise<void>;
+  /** Deletes those of `ids` that are still unused and unlocked (re-checked at delete time); reports which were removed and which were kept. */
+  clearUnusedLibrary(ids: string[]): Promise<{ removed: string[]; kept: string[] }>;
   renameLibraryItem(id: string, name: string): Promise<void>;
   /** Persists a drag-and-drop reorder from the Library screen — the complete new display order. */
   reorderLibrary(ids: string[]): Promise<void>;

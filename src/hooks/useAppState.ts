@@ -315,24 +315,41 @@ export function useAppState() {
     await refreshLibrary();
   }, [refreshLibrary]);
 
-  // Every delete below asks first (centrally, so every button that calls it gets
-  // the same prompt) — previously one tap on a bin icon deleted immediately, with
-  // no way back. Bulk callers that already asked once pass confirmed = true.
+  // Single delete asks first (centrally, so every caller gets the same prompt); the
+  // Library screen's own popups pass confirmed = true. Locked items are refused.
   const removeLibraryItem = useCallback(async (id: string, confirmed = false) => {
     const item = library.find((i) => i.id === id);
+    if (item?.locked) { showToast(`"${item.name}" is locked — unlock it first`); return false; }
     if (!confirmed && !window.confirm(`Delete "${item?.name ?? 'this item'}" from the library? It will also be taken off every playlist and schedule that uses it.`)) return false;
     await api.removeLibraryItem(id);
     await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
+    showToast(`Deleted "${item?.name ?? 'item'}"`);
     return true;
-  }, [library, refreshLibrary, refreshGroups, refreshDevices]);
+  }, [library, refreshLibrary, refreshGroups, refreshDevices, showToast]);
 
-  // Bulk delete from the Library screen's multi-select mode — one refresh at the end
-  // rather than one per item, same reasoning as forceContentAllScreens's loop below.
+  // Bulk delete from the Library screen's select mode — locked items are skipped,
+  // and one refresh/toast at the end rather than one per item.
   const removeLibraryItems = useCallback(async (ids: string[], confirmed = false) => {
-    if (!confirmed && !window.confirm(`Delete ${ids.length} item${ids.length === 1 ? '' : 's'} from the library? They will also be taken off every playlist and schedule.`)) return;
-    await Promise.all(ids.map((id) => api.removeLibraryItem(id)));
+    const deletable = ids.filter((id) => !library.find((i) => i.id === id)?.locked);
+    const skipped = ids.length - deletable.length;
+    if (!confirmed && !window.confirm(`Delete ${deletable.length} item${deletable.length === 1 ? '' : 's'} from the library? They will also be taken off every playlist and schedule.`)) return;
+    await Promise.allSettled(deletable.map((id) => api.removeLibraryItem(id)));
     await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
-    showToast(`${ids.length} item${ids.length === 1 ? '' : 's'} deleted`);
+    showToast(`${deletable.length} item${deletable.length === 1 ? '' : 's'} deleted${skipped ? ` — ${skipped} locked item${skipped === 1 ? '' : 's'} kept` : ''}`);
+  }, [library, refreshLibrary, refreshGroups, refreshDevices, showToast]);
+
+  const setLibraryItemsLocked = useCallback(async (ids: string[], locked: boolean) => {
+    await Promise.all(ids.map((id) => api.setLibraryItemLocked(id, locked)));
+    await refreshLibrary();
+    const one = ids.length === 1 ? library.find((i) => i.id === ids[0])?.name : null;
+    showToast(`${locked ? 'Locked' : 'Unlocked'} ${one ? `"${one}"` : `${ids.length} items`}${locked ? ` — "Clear unused" will skip ${one ? 'it' : 'them'}` : ''}`);
+  }, [library, refreshLibrary, showToast]);
+
+  /** "Clear unused": deletes the given (already confirmed) unused, unlocked items. The hub re-checks each one. */
+  const clearUnusedLibrary = useCallback(async (ids: string[]) => {
+    const { removed, kept } = await api.clearUnusedLibrary(ids);
+    await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices()]);
+    showToast(`Cleared ${removed.length} unused item${removed.length === 1 ? '' : 's'}${kept.length ? ` — ${kept.length} kept (now in use or locked)` : ''}`);
   }, [refreshLibrary, refreshGroups, refreshDevices, showToast]);
 
   // ---- Folders (Library screen media organization) ----
@@ -1044,6 +1061,8 @@ export function useAppState() {
     setDeviceIps,
     removeLibraryItem,
     removeLibraryItems,
+    setLibraryItemsLocked,
+    clearUnusedLibrary,
     addFolder,
     renameFolder,
     moveFolder,

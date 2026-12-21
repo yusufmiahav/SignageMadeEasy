@@ -23,6 +23,8 @@ export interface Folder {
 export interface LibraryItem {
   id: string;
   name: string;
+  /** Protected from "Clear unused" and from being deleted until unlocked. Omitted means unlocked. */
+  locked?: boolean;
   type: LibraryItemType;
   /** Which folder this item is filed under — omitted means the library root. Set via drag-and-drop or the "Move to folder" action on the Library screen; new items always land at the root regardless of which folder is currently open. */
   folderId?: string;

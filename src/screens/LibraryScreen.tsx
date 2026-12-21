@@ -1,14 +1,16 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRef, useState } from 'react';
 import { classifyMediaFile } from '../utils/mediaFile';
-import { Icon } from '../components/icons/Icon';
-import { LibraryCard } from '../components/LibraryCard';
-import { FolderCard } from '../components/FolderCard';
-import { LibraryTreeView } from '../components/LibraryTreeView';
-import { FolderInspectorPanel } from '../components/FolderInspectorPanel';
-import { ItemInspectorPanel } from '../components/ItemInspectorPanel';
+import { Icon, type IconName } from '../components/icons/Icon';
+import { LibraryRow } from '../components/LibraryRow';
+import { Menu, type MenuEntry } from '../components/Menu';
+import type { DeviceView } from '../components/DeviceRow';
+import { TYPE_LABEL } from '../components/libraryItemMeta';
 import { LibraryAddChooserDialog } from '../components/dialogs/LibraryAddChooserDialog';
 import { NewFolderDialog } from '../components/dialogs/NewFolderDialog';
 import { MoveToFolderDialog } from '../components/dialogs/MoveToFolderDialog';
+import { EditTagsDialog } from '../components/dialogs/EditTagsDialog';
+import { BatchConfirmDialog, type BatchConfirmDialogProps } from '../components/dialogs/BatchConfirmDialog';
+import { libraryUsage } from '../api/libraryUsage';
 import type { AppState } from '../hooks/useAppState';
 import type { Folder, LibraryItem } from '../api/types';
 
@@ -28,10 +30,47 @@ interface InFlightUpload {
   pct: number;
 }
 
+type UsageFilter = 'all' | 'used' | 'unused' | 'locked';
+type TypeFilter = 'all' | 'image' | 'video' | 'pdf' | 'announcement' | 'live';
+
+const VIEW_KEY = 'signagemadeeasy.libraryView';
+const VIEWS: { value: DeviceView; label: string; icon: IconName; hint: string }[] = [
+  { value: 'rows', label: 'Rows', icon: 'list', hint: 'Thumbnail and details' },
+  { value: 'tiles', label: 'Tiles', icon: 'grid', hint: 'Big previews in a grid' },
+  { value: 'compact', label: 'Compact', icon: 'sliders', hint: 'Dense list, no thumbnails' },
+];
+const TYPES: { value: TypeFilter; label: string }[] = [
+  { value: 'all', label: 'All types' },
+  { value: 'image', label: 'Images' },
+  { value: 'video', label: 'Videos' },
+  { value: 'pdf', label: 'PDFs' },
+  { value: 'announcement', label: 'Announcements' },
+  { value: 'live', label: 'Live (clock, NDI, TfL)' },
+];
+
+function initialView(): DeviceView {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    if (v === 'rows' || v === 'compact') return v;
+  } catch {
+    // storage unavailable
+  }
+  return 'tiles';
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * The content library, laid out like Home: search, filter chips (All / In use /
+ * Unused / Locked), a View switch, compact rows with one Preview button and a "⋯"
+ * menu, and select mode with a batch Actions menu. "Clear unused" deletes every
+ * item no playlist, schedule, override or announcement uses — except locked ones —
+ * after a popup that lists exactly what will go.
+ */
 export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOpenTflDialog, onOpenTflArrivalsDialog, onConfigureTflItem, onPreviewContent }: LibraryScreenProps) {
   const {
-    library, folders, addImage, addVideo, addPdf, addPptx, addClock, removeLibraryItem, removeLibraryItems, renameLibraryItem, setLibraryItemTags,
-    setLibraryItemFolder, addFolder, renameFolder, moveFolder, removeFolder, reorderLibrary, showToast,
+    library, folders, groups, devices, addImage, addVideo, addPdf, addPptx, addClock, removeLibraryItems, renameLibraryItem, setLibraryItemTags,
+    setLibraryItemFolder, addFolder, renameFolder, moveFolder, removeFolder, showToast, setLibraryItemsLocked, clearUnusedLibrary,
   } = app;
   const dropzoneInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -40,137 +79,74 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
   const pptxInputRef = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<InFlightUpload[]>([]);
   const [showAddChooser, setShowAddChooser] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | LibraryItem['type']>('all');
+  const [query, setQuery] = useState('');
+  const [usageFilter, setUsageFilter] = useState<UsageFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
-  const allTags = [...new Set(library.flatMap((item) => item.tags))].sort();
+  const [view, setViewState] = useState<DeviceView>(initialView);
+  const setView = (v: DeviceView) => {
+    setViewState(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* best effort */ }
+  };
+  const currentView = VIEWS.find((v) => v.value === view) ?? VIEWS[1];
 
-  // ---- Folders ----
-  // 'grid' (default): navigate one folder at a time via breadcrumb, same as a normal
-  // file browser. 'tree': the whole hierarchy as one expandable outline for quickly
-  // seeing what's where and reorganizing without repeated in/out navigation — see
-  // LibraryTreeView.tsx.
-  const [view, setView] = useState<'grid' | 'tree'>('grid');
-  // null = library root. Browsing a folder scopes both the type/tag/search filters
-  // above and the drag-to-reorder list below to just that folder's own contents —
-  // a subfolder shows up as its own tile rather than flattening its items into view.
-  // Only meaningful in grid view — tree view shows every folder at every depth at once.
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [moveItemTarget, setMoveItemTarget] = useState<LibraryItem | null>(null);
   const [moveFolderTarget, setMoveFolderTarget] = useState<Folder | null>(null);
-  // Which folder/item's inline split-panel inspector is open above the tree view —
-  // see FolderInspectorPanel/ItemInspectorPanel. Tree-view only; switching to grid
-  // view closes it, since the grid has its own per-folder navigation instead.
-  const [opened, setOpened] = useState<{ type: 'folder'; id: string } | { type: 'item'; id: string } | null>(null);
-  const openedFolder = opened?.type === 'folder' ? folders.find((f) => f.id === opened.id) : undefined;
-  const openedItem = opened?.type === 'item' ? library.find((i) => i.id === opened.id) : undefined;
-  // Currently-hovered folder tile while dragging a library item over it — see
-  // handlePointerMove below. Drives both the drop-target highlight and, on release,
-  // whether the drag ends in a move-into-folder instead of the usual reorder.
-  const [dropFolderId, setDropFolderId] = useState<string | null>(null);
-
-  const breadcrumb: Folder[] = [];
-  for (let cursor = folders.find((f) => f.id === currentFolderId); cursor; cursor = folders.find((f) => f.id === cursor?.parentId)) {
-    breadcrumb.unshift(cursor);
-  }
-  const childFolders = folders
-    .filter((f) => (f.parentId ?? null) === currentFolderId)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const itemCountInFolder = (folderId: string) => library.filter((item) => (item.folderId ?? null) === folderId).length;
-
-  // A folder's own id and a library item's own id can share this one selection set —
-  // they're independently prefixed ('f'/'l', see hub/src/store.ts's uid()) and never
-  // collide, so bulk delete/move below just checks which array an id actually
-  // belongs to rather than needing two separate selection sets.
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Anchor for shift-click range select — the last id toggled, regardless of
-  // whether that toggle was itself a plain click or a shift-click.
-  const lastSelectedIdRef = useRef<string | null>(null);
-  const toggleSelect = (id: string, shiftKey?: boolean) => {
-    if (shiftKey && lastSelectedIdRef.current) {
-      // Same flattened order "Select all" below uses, so "between" means what it
-      // visually looks like in whichever view (grid or tree) is on screen.
-      const ids = view === 'tree'
-        ? [...folders.map((f) => f.id), ...treeItems.map((i) => i.id)]
-        : [...childFolders.map((f) => f.id), ...filteredItems.map((i) => i.id)];
-      const from = ids.indexOf(lastSelectedIdRef.current);
-      const to = ids.indexOf(id);
-      if (from !== -1 && to !== -1) {
-        const [start, end] = from < to ? [from, to] : [to, from];
-        setSelectedIds(new Set(ids.slice(start, end + 1)));
-        lastSelectedIdRef.current = id;
-        return;
-      }
-    }
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-    lastSelectedIdRef.current = id;
-  };
-  const exitSelectMode = () => {
-    setSelectMode(false);
-    setSelectedIds(new Set());
-    lastSelectedIdRef.current = null;
-  };
-  const deleteSelected = async () => {
-    const folderIds = folders.filter((f) => selectedIds.has(f.id)).map((f) => f.id);
-    const itemIds = library.filter((i) => selectedIds.has(i.id)).map((i) => i.id);
-    const parts = [
-      itemIds.length > 0 ? `${itemIds.length} item${itemIds.length === 1 ? '' : 's'}` : '',
-      folderIds.length > 0 ? `${folderIds.length} folder${folderIds.length === 1 ? '' : 's'}` : '',
-    ].filter(Boolean).join(' and ');
-    if (!parts || !window.confirm(`Delete ${parts}? Deleted items are also taken off every playlist and schedule.`)) return;
-    await Promise.all([
-      itemIds.length > 0 ? removeLibraryItems(itemIds, true) : Promise.resolve(),
-      ...folderIds.map((id) => removeFolder(id, true)),
-    ]);
-    setSelectedIds(new Set());
-    setSelectMode(false);
-    // Overrides whichever of removeLibraryItems'/removeFolder's own toasts happened
-    // to fire last above — a mixed selection needs one summary, not just one of them.
-    if (folderIds.length > 0 && itemIds.length > 0) {
-      showToast(`${itemIds.length} item${itemIds.length === 1 ? '' : 's'} deleted, ${folderIds.length} folder${folderIds.length === 1 ? '' : 's'} removed (contents moved up a level)`);
-    }
-  };
+  const [renamingFolder, setRenamingFolder] = useState<{ id: string; name: string } | null>(null);
+  const [tagsTarget, setTagsTarget] = useState<LibraryItem | null>(null);
+  const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
   const [showMoveSelected, setShowMoveSelected] = useState(false);
-  const moveSelected = async (folderId: string | null) => {
-    const folderIds = folders.filter((f) => selectedIds.has(f.id)).map((f) => f.id);
-    const itemIds = library.filter((i) => selectedIds.has(i.id)).map((i) => i.id);
-    const count = selectedIds.size;
-    const results = await Promise.allSettled([
-      ...itemIds.map((id) => setLibraryItemFolder(id, folderId)),
-      ...folderIds.map((id) => moveFolder(id, folderId)),
-    ]);
-    const failed = results.filter((r) => r.status === 'rejected').length;
-    setSelectedIds(new Set());
-    setSelectMode(false);
-    if (failed > 0) {
-      showToast(`${count - failed} moved, ${failed} couldn't be (can't move a folder into itself or its own subfolder)`);
-    } else {
-      showToast(`${count} moved`);
-    }
-  };
 
-  // Tracks the raw upload transfer for each in-flight file (not the hub's own
-  // post-upload processing, e.g. video capping — that shows up as a "Decoding…"
-  // badge on the card itself once the item lands, via LibraryCard's transcodeStatus).
-  // Also files the new item into whichever folder is currently open — uploading
-  // while browsing a folder should land there, the same way dropping a file into an
-  // open folder in a normal file manager does, rather than always dumping it at the
-  // library root regardless of where you were looking when you added it.
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
+  const toggleSelect = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
+  // ---- Derived data ----
+  const usage = libraryUsage(groups, devices);
+  const usedIn = (item: LibraryItem) => usage.get(item.id) ?? [];
+  const folderName = new Map(folders.map((f) => [f.id, f.name]));
+  const allTags = [...new Set(library.flatMap((item) => item.tags))].sort();
+  const unusedItems = library.filter((i) => !usage.has(i.id) && !i.locked);
+  const unusedLockedCount = library.filter((i) => !usage.has(i.id) && i.locked).length;
+
+  const q = query.trim().toLowerCase();
+  const matchesQuery = (i: LibraryItem) => !q || i.name.toLowerCase().includes(q) || i.tags.some((t) => t.toLowerCase().includes(q)) || TYPE_LABEL[i.type].toLowerCase().includes(q);
+  const matchesType = (i: LibraryItem) => typeFilter === 'all'
+    || (typeFilter === 'live' ? ['clock', 'ndi', 'tfl-status', 'tfl-arrivals'].includes(i.type) : i.type === typeFilter);
+  const matchesTag = (i: LibraryItem) => !tagFilter || i.tags.includes(tagFilter);
+  const matchesUsage = (i: LibraryItem) => usageFilter === 'all'
+    || (usageFilter === 'used' && usage.has(i.id))
+    || (usageFilter === 'unused' && !usage.has(i.id))
+    || (usageFilter === 'locked' && !!i.locked);
+  // While searching or filtering, look through every folder — "show me what's
+  // unused" shouldn't depend on which folder happens to be open.
+  const flattened = q !== '' || usageFilter !== 'all' || typeFilter !== 'all' || tagFilter !== null;
+  const base = library.filter((i) => matchesQuery(i) && matchesType(i) && matchesTag(i));
+  const countFor = (f: UsageFilter) => base.filter((i) => f === 'all' || (f === 'used' ? usage.has(i.id) : f === 'unused' ? !usage.has(i.id) : !!i.locked)).length;
+  const visibleItems = base.filter((i) => matchesUsage(i) && (flattened || (i.folderId ?? null) === currentFolderId));
+  const childFolders = flattened ? [] : folders.filter((f) => (f.parentId ?? null) === currentFolderId).sort((a, b) => a.name.localeCompare(b.name));
+  const itemCountInFolder = (folderId: string) => library.filter((item) => (item.folderId ?? null) === folderId).length;
+  const breadcrumb: Folder[] = [];
+  for (let cursor = folders.find((f) => f.id === currentFolderId); cursor; cursor = folders.find((f) => f.id === cursor?.parentId)) breadcrumb.unshift(cursor);
+
+  const selectedItems = visibleItems.filter((i) => selected.has(i.id));
+
+  // ---- Uploads ----
   const trackUpload = async <T extends LibraryItem,>(file: File, upload: (file: File, onProgress: (pct: number) => void) => Promise<T>): Promise<T | undefined> => {
     const key = `${file.name}-${file.size}-${Date.now()}`;
     setUploads((prev) => [...prev, { key, name: file.name, pct: 0 }]);
     try {
-      const item = await upload(file, (pct) => {
-        setUploads((prev) => prev.map((u) => (u.key === key ? { ...u, pct } : u)));
-      });
+      const item = await upload(file, (pct) => setUploads((prev) => prev.map((u) => (u.key === key ? { ...u, pct } : u))));
+      // Uploading while a folder is open files the new item there.
       if (currentFolderId) await setLibraryItemFolder(item.id, currentFolderId);
       return item;
     } catch (err) {
@@ -180,533 +156,363 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
       setUploads((prev) => prev.filter((u) => u.key !== key));
     }
   };
-
-  // Shared by both the dropzone's own drag-and-drop and its click-to-browse input
-  // (accept="image/*,video/*") — one file list, routed per file by its real media
-  // type (MIME, falling back to extension — see classifyMediaFile) rather than MIME
-  // alone, so a video whose container the browser doesn't recognize (common for
-  // .mkv/.ts/.3gp in particular) still uploads as a video instead of silently
-  // vanishing because it matched neither the image nor the video branch.
   const handleDropped = async (files: FileList | null) => {
     if (!files) return;
     for (const file of Array.from(files)) {
       const kind = classifyMediaFile(file);
       if (kind === 'image') await trackUpload(file, addImage);
       else if (kind === 'video') await trackUpload(file, addVideo);
-      else showToast(`${file.name} isn't a supported image or video file`);
+      else if (/\.pdf$/i.test(file.name)) await trackUpload(file, addPdf);
+      else if (/\.pptx?$/i.test(file.name)) await trackUpload(file, addPptx);
+      else showToast(`${file.name} isn't a supported image, video, PDF or PowerPoint file`);
     }
   };
 
-  // ---- Drag-to-reorder ----
-  // Pointer Events rather than native HTML5 drag-and-drop: the HTML5 DnD API
-  // (draggable + dragstart/dragover/drop) simply doesn't fire from touch input on
-  // mobile browsers at all, which made this unusable on a phone - Pointer Events
-  // fire uniformly for mouse, touch, and pen, so this one implementation covers
-  // both. Reorders live as the dragged card passes over another (classic
-  // "shift as you drag" list behavior), persisted once via reorderLibrary on
-  // release rather than on every intermediate shuffle. Which card is "under" the
-  // pointer is found via elementFromPoint + a data-library-id attribute on each
-  // card's root, since pointer capture keeps delivering move/up events to the
-  // handle that was originally grabbed regardless of where the pointer travels.
-  const [dragOrder, setDragOrder] = useState<string[] | null>(null);
-  const draggedIdRef = useRef<string | null>(null);
-  // The source of truth for the in-progress order, updated synchronously in each
-  // handler body — NOT inside setDragOrder's functional updater. React 18's
-  // automatic batching only guarantees a functional updater runs by the time of the
-  // next render, not synchronously at call time; a burst of pointer events fired
-  // back-to-back with no render landing in between (confirmed directly: React 19
-  // batches these and defers the updater past the whole synchronous event chain, so
-  // mirroring the ref *inside* the updater ran too late for handleDragEnd to see it)
-  // needs a plain, immediately-updated ref instead. dragOrder (state) still exists
-  // purely to trigger the visual re-render during the drag.
-  const dragOrderRef = useRef<string[] | null>(null);
-  const orderedIds = dragOrder ?? library.map((item) => item.id);
-  const displayItems = orderedIds
-    .map((id) => library.find((item) => item.id === id))
-    .filter((item): item is LibraryItem => !!item);
-  const matchesFilters = (item: LibraryItem) => {
-    if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-    if (tagFilter && !item.tags.includes(tagFilter)) return false;
-    if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
-    return true;
-  };
-  const filteredItems = displayItems.filter((item) => (item.folderId ?? null) === currentFolderId && matchesFilters(item));
-  // Tree view shows the whole hierarchy at once rather than one folder at a time, so
-  // this deliberately skips the folderId scoping above — every matching item appears
-  // wherever it's actually filed.
-  const treeItems = library.filter(matchesFilters);
+  // ---- Actions (everything destructive goes through a confirm popup) ----
+  const itemRows = (items: LibraryItem[]) => items.map((i) => ({ id: i.id, label: i.name, detail: [TYPE_LABEL[i.type], i.size].filter(Boolean).join(' · ') }));
 
-  const handleDragStart = (id: string) => {
-    draggedIdRef.current = id;
-    // Folders have no persisted order of their own (always shown alphabetically) —
-    // dragging one only ever means "file it under whatever folder it's dropped on,"
-    // never a reorder, so there's no item-order state to seed for one.
-    if (folders.some((f) => f.id === id)) {
-      dragOrderRef.current = null;
-      setDragOrder(null);
+  const askClearUnused = () => {
+    if (unusedItems.length === 0) {
+      showToast(unusedLockedCount ? `Nothing to clear — ${plural(unusedLockedCount, 'unused item')} ${unusedLockedCount === 1 ? 'is' : 'are'} locked` : 'Nothing to clear — everything is in use');
       return;
     }
-    const initial = library.map((item) => item.id);
-    dragOrderRef.current = initial;
-    setDragOrder(initial);
+    setPending({
+      title: `Clear ${plural(unusedItems.length, 'unused item')}?`,
+      message: 'These aren\'t in any playlist, schedule, override or announcement, so no screen will change. They are deleted from the hub for good, files included.',
+      rows: itemRows(unusedItems),
+      noun: 'item',
+      note: unusedLockedCount > 0 ? `${plural(unusedLockedCount, 'locked item')} will be kept.` : 'Tip: lock anything you want to keep for later — Clear unused skips locked items.',
+      confirmLabel: `Delete ${plural(unusedItems.length, 'item')}`,
+      danger: true,
+      onConfirm: () => clearUnusedLibrary(unusedItems.map((i) => i.id)),
+    });
   };
 
-  const handleDragEnter = (overId: string) => {
-    const dragged = draggedIdRef.current;
-    if (!dragged || dragged === overId) return;
-    const current = dragOrderRef.current ?? library.map((item) => item.id);
-    const from = current.indexOf(dragged);
-    const to = current.indexOf(overId);
-    if (from === -1 || to === -1) return;
-    const next = [...current];
-    next.splice(from, 1);
-    next.splice(to, 0, dragged);
-    dragOrderRef.current = next;
-    setDragOrder(next);
+  const askDelete = (items: LibraryItem[]) => {
+    const deletable = items.filter((i) => !i.locked);
+    const locked = items.length - deletable.length;
+    if (deletable.length === 0) { showToast('Those items are locked — unlock them first'); return; }
+    const inUse = deletable.filter((i) => usage.has(i.id)).length;
+    setPending({
+      title: `Delete ${deletable.length === 1 ? `"${deletable[0].name}"` : plural(deletable.length, 'item')}?`,
+      message: inUse
+        ? `${inUse === deletable.length ? (inUse === 1 ? 'It is' : 'They are') : `${inUse} of these are`} in use — deleting takes them off every playlist and schedule, so screens will change.`
+        : 'Nothing uses these, so no screen will change.',
+      rows: deletable.map((i) => ({ id: i.id, label: i.name, detail: usage.has(i.id) ? `In ${usedIn(i)[0]}` : 'Unused' })),
+      noun: 'item',
+      note: locked ? `${plural(locked, 'locked item')} will be kept.` : undefined,
+      confirmLabel: `Delete ${plural(deletable.length, 'item')}`,
+      danger: true,
+      onConfirm: async () => { await removeLibraryItems(deletable.map((i) => i.id), true); exitSelect(); },
+    });
   };
 
-  const handleDragEnd = () => {
-    const draggedId = draggedIdRef.current;
-    draggedIdRef.current = null;
-    // Dropped on a folder tile (and not on itself) — files the dragged thing there
-    // instead of reordering; the in-progress reorder state (which only ever
-    // reflected a preview, not a persisted change) is simply discarded. A dragged
-    // folder moves via moveFolder instead of setLibraryItemFolder — same cycle guard
-    // (can't nest a folder inside its own subtree) as the dialog-based move, just
-    // caught here instead of filtered out of a picker list ahead of time.
-    if (dropFolderId && draggedId && dropFolderId !== draggedId) {
-      if (folders.some((f) => f.id === draggedId)) {
-        void moveFolder(draggedId, dropFolderId).catch((err) => showToast(err instanceof Error ? err.message : 'Move failed'));
-      } else {
-        void setLibraryItemFolder(draggedId, dropFolderId);
-      }
-      setDropFolderId(null);
-      dragOrderRef.current = null;
-      setDragOrder(null);
-      return;
-    }
-    setDropFolderId(null);
-    if (dragOrderRef.current) void reorderLibrary(dragOrderRef.current);
-    dragOrderRef.current = null;
-    setDragOrder(null);
+  const askDeleteFolder = (folder: Folder) => {
+    const inside = itemCountInFolder(folder.id) + folders.filter((f) => f.parentId === folder.id).length;
+    setPending({
+      title: `Delete folder "${folder.name}"?`,
+      message: inside ? `Its ${plural(inside, 'item')} move up a level — no content is deleted.` : 'The folder is empty.',
+      rows: [{ id: folder.id, label: folder.name, detail: plural(itemCountInFolder(folder.id), 'item') }],
+      noun: 'folder',
+      confirmLabel: 'Delete folder',
+      danger: true,
+      onConfirm: () => removeFolder(folder.id, true),
+    });
   };
 
-  const handlePointerMove = (e: ReactPointerEvent) => {
-    if (!draggedIdRef.current) return;
-    e.preventDefault();
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const folderId = (el?.closest('[data-folder-id]') as HTMLElement | null)?.dataset.folderId;
-    // Excludes a dragged folder hovering over its own tile — that's not a valid
-    // drop (a folder can't be filed inside itself), so it shouldn't highlight as one.
-    if (folderId && folderId !== draggedIdRef.current) {
-      setDropFolderId(folderId);
-      return;
-    }
-    if (dropFolderId) setDropFolderId(null);
-    const overId = (el?.closest('[data-library-id]') as HTMLElement | null)?.dataset.libraryId;
-    if (overId) handleDragEnter(overId);
+  const askLock = (items: LibraryItem[], locked: boolean) => {
+    const targets = items.filter((i) => !!i.locked !== locked);
+    if (targets.length === 0) { showToast(`Already ${locked ? 'locked' : 'unlocked'}`); return; }
+    if (targets.length === 1) { void setLibraryItemsLocked([targets[0].id], locked); return; }
+    setPending({
+      title: `${locked ? 'Lock' : 'Unlock'} ${plural(targets.length, 'item')}?`,
+      message: locked ? 'Locked items are kept by "Clear unused" and can\'t be deleted until unlocked.' : 'These can be deleted again, and "Clear unused" will remove them if nothing uses them.',
+      rows: itemRows(targets),
+      noun: 'item',
+      confirmLabel: `${locked ? 'Lock' : 'Unlock'} ${plural(targets.length, 'item')}`,
+      onConfirm: () => setLibraryItemsLocked(targets.map((i) => i.id), locked),
+    });
   };
+
+  const moveSelected = async (folderId: string | null) => {
+    const results = await Promise.allSettled(selectedItems.map((i) => setLibraryItemFolder(i.id, folderId)));
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    showToast(failed ? `${selectedItems.length - failed} moved, ${failed} failed` : `${plural(selectedItems.length, 'item')} moved`);
+    exitSelect();
+  };
+
+  const addEntries: MenuEntry[] = [
+    { label: 'Upload images or videos', icon: 'uploadCloud', onSelect: () => dropzoneInputRef.current?.click() },
+    { label: 'PDF', icon: 'fileText', onSelect: () => pdfInputRef.current?.click() },
+    { label: 'PowerPoint', icon: 'fileText', onSelect: () => pptxInputRef.current?.click() },
+    { label: 'More content types…', icon: 'plus', hint: 'Announcement, clock, NDI, TfL', onSelect: () => setShowAddChooser(true) },
+    'divider',
+    { label: 'New folder', icon: 'folderPlus', onSelect: () => setShowNewFolder(true) },
+  ];
+
+  const batchEntries: MenuEntry[] = [
+    folders.length > 0 ? { label: 'Move to folder…', icon: 'folder', onSelect: () => setShowMoveSelected(true) } : null,
+    { label: 'Add tags…', icon: 'tag', onSelect: () => setTagsTarget({ id: '__batch', name: '', type: 'image', tags: [] }) },
+    { label: 'Lock…', icon: 'lock', onSelect: () => askLock(selectedItems, true) },
+    { label: 'Unlock…', icon: 'lock', onSelect: () => askLock(selectedItems, false) },
+    'divider',
+    { label: `Delete ${plural(selectedItems.length, 'item')}…`, icon: 'trash', danger: true, onSelect: () => askDelete(selectedItems) },
+  ];
+
+  const usageChips: [UsageFilter, string][] = [['all', 'All'], ['used', 'In use'], ['unused', 'Unused'], ['locked', 'Locked']];
+  const isEmpty = library.length === 0 && folders.length === 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <input
-        ref={dropzoneInputRef}
-        type="file"
-        // Explicit video extensions alongside the wildcards — some containers
-        // (.mkv, .ts, .3gp especially) aren't registered as a recognized "video/*"
-        // MIME type on every OS/browser, which otherwise hides them entirely from
-        // this picker even though dragging the exact same file onto the dropzone
-        // works fine (drag-and-drop isn't filtered the way a file picker is).
-        accept="image/*,video/*,.mp4,.mov,.m4v,.avi,.mkv,.webm,.wmv,.flv,.3gp,.mpeg,.mpg,.ts,.ogv"
-        multiple
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          void handleDropped(e.target.files);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          void handleDropped(e.target.files);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={videoInputRef}
-        type="file"
-        accept="video/*,.mp4,.mov,.m4v,.avi,.mkv,.webm,.wmv,.flv,.3gp,.mpeg,.mpg,.ts,.ogv"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void trackUpload(file, addVideo);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={pdfInputRef}
-        type="file"
-        accept=".pdf,application/pdf"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void trackUpload(file, addPdf);
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={pptxInputRef}
-        type="file"
-        accept=".ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void trackUpload(file, addPptx);
-          e.target.value = '';
-        }}
-      />
+    <div className="home library">
+      {/* Hidden pickers driven by the Add menu and the drop strip. */}
+      <input ref={dropzoneInputRef} type="file" multiple hidden accept="image/*,video/*,.mp4,.mov,.m4v,.avi,.mkv,.webm,.wmv,.flv,.3gp,.mpeg,.mpg,.ts,.ogv"
+        onChange={(e) => { void handleDropped(e.target.files); e.target.value = ''; }} />
+      <input ref={imageInputRef} type="file" multiple hidden accept="image/*"
+        onChange={(e) => { void handleDropped(e.target.files); e.target.value = ''; }} />
+      <input ref={videoInputRef} type="file" hidden accept="video/*,.mp4,.mov,.m4v,.avi,.mkv,.webm,.wmv,.flv,.3gp,.mpeg,.mpg,.ts,.ogv"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void trackUpload(f, addVideo); e.target.value = ''; }} />
+      <input ref={pdfInputRef} type="file" hidden accept=".pdf,application/pdf"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void trackUpload(f, addPdf); e.target.value = ''; }} />
+      <input ref={pptxInputRef} type="file" hidden accept=".ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void trackUpload(f, addPptx); e.target.value = ''; }} />
 
-      {/* flexWrap on both levels — at narrow phone widths (e.g. 360px) the mobile
-          icon-button row no longer fits next to the "Library" heading and was
-          overflowing past the right edge of the screen, clipping the last ("Select")
-          button entirely instead of wrapping onto its own line. Matches HomeScreen's
-          own header, which already wraps the same way. */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <h1 style={{ margin: 0 }}>Library</h1>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {/* One labelled set of buttons on every screen size (the phone layout used
-              to be five bare icons). "Add content" opens the chooser that lists every
-              content type — images, video, PDF, PowerPoint, announcements, clock, NDI, TfL. */}
-          <button type="button" className="btn btn-primary" onClick={() => setShowAddChooser(true)}>
-            <Icon name="plus" size={15} /> Add content
+      <div className="page-head">
+        <h1>Library</h1>
+        <div className="page-head-actions">
+          <button type="button" className="btn btn-secondary" onClick={askClearUnused} title="Delete everything no screen uses (locked items are kept)">
+            <Icon name="trash" size={15} /> Clear unused{unusedItems.length > 0 ? ` (${unusedItems.length})` : ''}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={() => setShowNewFolder(true)}>
-            <Icon name="folderPlus" size={15} /> New folder
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}>
-            <Icon name={selectMode ? 'x' : 'check'} size={15} /> {selectMode ? 'Cancel' : 'Select'}
-          </button>
-          <div className="seg" style={{ padding: 0 }} role="group" aria-label="View">
-            <button
-              type="button"
-              className={`btn${view === 'grid' ? ' btn-primary' : ' btn-secondary'}`}
-              aria-pressed={view === 'grid'}
-              title="Grid view — browse one folder at a time"
-              onClick={() => { setView('grid'); setOpened(null); }}
-            >
-              <Icon name="grid" size={14} /> Grid
+          <Menu label="Add" icon="plus" buttonClassName="btn btn-primary" entries={addEntries} />
+        </div>
+      </div>
+
+      {!isEmpty && (
+        <div className="home-search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            className="input"
+            placeholder="Search by name, type or tag"
+            aria-label="Search library"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
+          />
+          {query && (
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Clear search" onClick={() => setQuery('')}>
+              <Icon name="x" size={15} />
             </button>
-            <button
-              type="button"
-              className={`btn${view === 'tree' ? ' btn-primary' : ' btn-secondary'}`}
-              aria-pressed={view === 'tree'}
-              title="Folder view — see the whole folder hierarchy at once"
-              onClick={() => setView('tree')}
-            >
-              <Icon name="list" size={14} /> Folders
+          )}
+          {q && <span className="home-search-count" aria-live="polite">{visibleItems.length} found</span>}
+        </div>
+      )}
+
+      {!isEmpty && (
+        <div className="filter-bar">
+          <div className="chip-group" role="radiogroup" aria-label="Show content">
+            {usageChips.map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={usageFilter === value}
+                className={`chip${usageFilter === value ? ' is-active' : ''}`} onClick={() => setUsageFilter(value)}>
+                {value === 'locked' && <Icon name="lock" size={12} />}
+                {label} <span className="chip-count">{countFor(value)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="filter-bar-end">
+            <Menu
+              label={typeFilter === 'all' && !tagFilter ? 'Filter by type or tag' : 'Filter (on)'}
+              icon="tag"
+              compact
+              buttonClassName={`chip chip-view${typeFilter !== 'all' || tagFilter ? ' is-active' : ''}`}
+              entries={[
+                { heading: 'Type' },
+                ...TYPES.map((t) => ({ label: t.label, checked: typeFilter === t.value, onSelect: () => setTypeFilter(t.value) })),
+                ...(allTags.length ? [
+                  'divider' as const,
+                  { heading: 'Tag' },
+                  { label: 'Any tag', checked: tagFilter === null, onSelect: () => setTagFilter(null) },
+                  ...allTags.map((t) => ({ label: `#${t}`, checked: tagFilter === t, onSelect: () => setTagFilter(t) })),
+                ] : []),
+              ]}
+            />
+            <Menu
+              label={`View: ${currentView.label}`}
+              icon={currentView.icon}
+              compact
+              buttonClassName="chip chip-view"
+              entries={[{ heading: 'Show content as' }, ...VIEWS.map((v) => ({ label: v.label, hint: v.hint, checked: view === v.value, onSelect: () => setView(v.value) }))]}
+            />
+            <button type="button" className={`chip${selectMode ? ' is-active' : ''}`} aria-pressed={selectMode} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
+              <Icon name={selectMode ? 'x' : 'check'} size={14} /> {selectMode ? 'Done' : 'Select'}
             </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {view === 'grid' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, fontSize: 13 }}>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ padding: '2px 6px', fontWeight: currentFolderId === null ? 700 : 400 }}
-            onClick={() => setCurrentFolderId(null)}
-          >
-            <Icon name="home" size={13} style={{ marginRight: 4 }} />
-            Library
-          </button>
-          {breadcrumb.map((folder, i) => (
-            <span key={folder.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Icon name="chevronRight" size={12} style={{ opacity: 0.4 }} />
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ padding: '2px 6px', fontWeight: i === breadcrumb.length - 1 ? 700 : 400 }}
-                onClick={() => setCurrentFolderId(folder.id)}
-              >
-                {folder.name}
-              </button>
-            </span>
-          ))}
+      {(typeFilter !== 'all' || tagFilter) && (
+        <div className="active-filters">
+          {typeFilter !== 'all' && <button type="button" className="chip is-active" onClick={() => setTypeFilter('all')}>{TYPES.find((t) => t.value === typeFilter)?.label} <Icon name="x" size={12} /></button>}
+          {tagFilter && <button type="button" className="chip is-active" onClick={() => setTagFilter(null)}>#{tagFilter} <Icon name="x" size={12} /></button>}
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 160 }}>
-          <Icon name="search" size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }} />
-          <input
-            className="input"
-            style={{ width: '100%', paddingLeft: 30 }}
-            placeholder="Search library…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <select className="input" style={{ width: 'auto' }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)}>
-          <option value="all">All types</option>
-          <option value="image">Image</option>
-          <option value="video">Video</option>
-          <option value="pdf">PDF</option>
-          <option value="announcement">Announcement</option>
-          <option value="clock">Clock</option>
-        </select>
-        {allTags.length > 0 && (
-          <select className="input" style={{ width: 'auto' }} value={tagFilter ?? ''} onChange={(e) => setTagFilter(e.target.value || null)}>
-            <option value="">All tags</option>
-            {allTags.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-        )}
-      </div>
-
-      {selectMode && (
-        <div className="select-toolbar">
-          <span style={{ fontSize: 13 }}>{selectedIds.size} selected</span>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ fontSize: 12 }}
-            onClick={() =>
-              setSelectedIds(
-                new Set(
-                  view === 'tree'
-                    ? [...folders.map((f) => f.id), ...treeItems.map((i) => i.id)]
-                    : [...childFolders.map((f) => f.id), ...filteredItems.map((i) => i.id)],
-                ),
-              )
-            }
-          >
-            Select all
+      {!flattened && (currentFolderId || folders.length > 0) && (
+        <nav className="lib-breadcrumb" aria-label="Folder">
+          <button type="button" className={currentFolderId === null ? 'is-current' : ''} onClick={() => setCurrentFolderId(null)}>
+            <Icon name="home" size={13} /> Library
           </button>
-          {folders.length > 0 && (
-            <button type="button" className="btn btn-secondary" style={{ fontSize: 12 }} disabled={selectedIds.size === 0} onClick={() => setShowMoveSelected(true)}>
-              <Icon name="move" size={13} /> Move to folder
-            </button>
-          )}
-          <button type="button" className="btn btn-secondary" style={{ fontSize: 12 }} disabled={selectedIds.size === 0} onClick={() => void deleteSelected()}>
-            <Icon name="trash" size={13} /> Delete selected
-          </button>
-        </div>
+          {breadcrumb.map((folder) => (
+            <span key={folder.id}>
+              <Icon name="chevronRight" size={12} />
+              <button type="button" className={folder.id === currentFolderId ? 'is-current' : ''} onClick={() => setCurrentFolderId(folder.id)}>{folder.name}</button>
+            </span>
+          ))}
+        </nav>
       )}
 
       <div
-        style={{ border: '2px dashed var(--color-divider)', padding: '22px 12px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+        className={`lib-drop${dragOver ? ' is-over' : ''}`}
+        role="button"
+        tabIndex={0}
         onClick={() => dropzoneInputRef.current?.click()}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void handleDropped(e.dataTransfer.files);
-        }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') dropzoneInputRef.current?.click(); }}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); void handleDropped(e.dataTransfer.files); }}
       >
-        <Icon name="uploadCloud" size={20} />
-        <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>Drag and drop images or videos here, or click to upload</p>
+        <Icon name="uploadCloud" size={16} />
+        <span>Drop files here or tap to upload{currentFolderId ? ` into ${folderName.get(currentFolderId)}` : ''}</span>
       </div>
 
-      {uploads.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {uploads.map((u) => (
-            <div key={u.key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Uploading {u.name}…</span>
-                <span className="text-muted">{u.pct}%</span>
+      {uploads.map((u) => (
+        <div key={u.key} className="lib-upload">
+          <div><span className="truncate">Uploading {u.name}…</span><span className="text-muted">{u.pct}%</span></div>
+          <div className="lib-upload-bar"><div style={{ width: `${u.pct}%` }} /></div>
+        </div>
+      ))}
+
+      {isEmpty ? (
+        <div className="empty-state">
+          <Icon name="image" size={30} />
+          <p className="text-muted" style={{ margin: 0 }}>No content yet. Upload images, videos or PDFs to get started.</p>
+        </div>
+      ) : childFolders.length === 0 && visibleItems.length === 0 ? (
+        <div className="empty-state">
+          <p className="text-muted" style={{ margin: 0 }}>
+            {flattened ? 'Nothing matches.' : 'This folder is empty.'}
+          </p>
+          {flattened && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setQuery(''); setUsageFilter('all'); setTypeFilter('all'); setTagFilter(null); }}>
+              Clear search and filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className={`device-list view-${view}`}>
+          {childFolders.map((folder) => (
+            <div key={folder.id} className={`device-row library-row folder-row view-${view}`}>
+              {view !== 'compact' && (
+                <button type="button" className="device-row-thumb folder-thumb" aria-label={`Open ${folder.name}`} onClick={() => setCurrentFolderId(folder.id)}>
+                  <Icon name="folder" size={view === 'tiles' ? 30 : 18} />
+                </button>
+              )}
+              <div className="device-row-main">
+                <div className="device-row-title">
+                  {view === 'compact' && <Icon name="folder" size={14} />}
+                  {renamingFolder?.id === folder.id ? (
+                    <input className="input device-row-rename" aria-label="Folder name" autoFocus value={renamingFolder.name}
+                      onChange={(e) => setRenamingFolder({ id: folder.id, name: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && renamingFolder.name.trim()) { void renameFolder(folder.id, renamingFolder.name.trim()); setRenamingFolder(null); }
+                        if (e.key === 'Escape') setRenamingFolder(null);
+                      }}
+                      onBlur={() => { if (renamingFolder.name.trim() && renamingFolder.name.trim() !== folder.name) void renameFolder(folder.id, renamingFolder.name.trim()); setRenamingFolder(null); }}
+                    />
+                  ) : (
+                    <button type="button" className="device-row-name folder-open" onClick={() => setCurrentFolderId(folder.id)}>{folder.name}</button>
+                  )}
+                </div>
+                <div className="device-row-meta"><span>Folder</span><span>{plural(itemCountInFolder(folder.id), 'item')}</span></div>
               </div>
-              <div style={{ height: 4, borderRadius: 2, background: 'var(--color-divider)', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${u.pct}%`, background: 'var(--color-accent)', borderRadius: 2, transition: 'width 150ms linear' }} />
+              <div className="device-row-controls">
+                <button type="button" className="btn btn-secondary btn-sm device-row-identify" onClick={() => setCurrentFolderId(folder.id)}>
+                  <Icon name="chevronRight" size={15} /> <span className="device-row-identify-label">Open</span>
+                </button>
+                <Menu label={`More actions for folder ${folder.name}`} compact entries={[
+                  { label: 'Open', icon: 'folder', onSelect: () => setCurrentFolderId(folder.id) },
+                  { label: 'Rename', icon: 'pencil', onSelect: () => setRenamingFolder({ id: folder.id, name: folder.name }) },
+                  { label: 'Move to folder…', icon: 'move', onSelect: () => setMoveFolderTarget(folder) },
+                  'divider',
+                  { label: 'Delete folder…', icon: 'trash', danger: true, onSelect: () => askDeleteFolder(folder) },
+                ]} />
               </div>
             </div>
+          ))}
+          {visibleItems.map((item) => (
+            <LibraryRow
+              key={item.id}
+              item={item}
+              view={view}
+              usedIn={usedIn(item)}
+              folderName={flattened && item.folderId ? folderName.get(item.folderId) : undefined}
+              selectMode={selectMode}
+              selected={selected.has(item.id)}
+              onToggleSelect={toggleSelect}
+              onPreview={onPreviewContent}
+              onRename={renameLibraryItem}
+              onEditTags={setTagsTarget}
+              onConfigure={onConfigureTflItem}
+              onMove={folders.length > 0 ? setMoveItemTarget : undefined}
+              onSetLocked={(i, locked) => askLock([i], locked)}
+              onDelete={(i) => askDelete([i])}
+            />
           ))}
         </div>
       )}
 
-      {library.length === 0 && folders.length === 0 ? (
-        <p className="text-muted" style={{ margin: 0 }}>No content yet.</p>
-      ) : view === 'tree' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {openedFolder && (
-            <FolderInspectorPanel
-              folder={openedFolder}
-              folders={folders}
-              items={library}
-              onClose={() => setOpened(null)}
-              onOpenFolder={(id) => setOpened({ type: 'folder', id })}
-              onOpenItem={(item) => setOpened({ type: 'item', id: item.id })}
-              onRenameFolder={renameFolder}
-              onDeleteFolder={(id) => removeFolder(id)}
-              onMoveFolder={setMoveFolderTarget}
-              onRemoveItem={removeLibraryItem}
-              onRenameItem={renameLibraryItem}
-              onSetItemTags={setLibraryItemTags}
-              onConfigureItem={onConfigureTflItem}
-              onMoveItem={setMoveItemTarget}
-            />
-          )}
-          {openedItem && (
-            <ItemInspectorPanel
-              item={openedItem}
-              folders={folders}
-              onClose={() => setOpened(null)}
-              onOpenFolder={(id) => setOpened({ type: 'folder', id })}
-              onRemove={removeLibraryItem}
-              onRename={renameLibraryItem}
-              onSetTags={setLibraryItemTags}
-              onConfigure={onConfigureTflItem}
-              onMove={setMoveItemTarget}
-            />
-          )}
-          <LibraryTreeView
-            folders={folders}
-            items={treeItems}
-            draggedId={draggedIdRef.current}
-            dropFolderId={dropFolderId}
-            onDragStart={handleDragStart}
-            onPointerMove={handlePointerMove}
-            onDragEnd={handleDragEnd}
-            onRemoveItem={removeLibraryItem}
-            onRenameItem={renameLibraryItem}
-            onMoveItem={setMoveItemTarget}
-            onConfigureItem={onConfigureTflItem}
-            onPreviewItem={onPreviewContent}
-            onRenameFolder={renameFolder}
-            onDeleteFolder={(id) => removeFolder(id)}
-            onMoveFolder={setMoveFolderTarget}
-            onOpenFolder={(id) => setOpened({ type: 'folder', id })}
-            onOpenItem={(item) => setOpened({ type: 'item', id: item.id })}
-            openedId={opened?.id}
-            selectMode={selectMode}
-            selectedIds={selectedIds}
-            onToggleSelect={toggleSelect}
-          />
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {openedItem && (
-            <ItemInspectorPanel
-              item={openedItem}
-              folders={folders}
-              onClose={() => setOpened(null)}
-              // Grid view keeps folder navigation as its own breadcrumb/currentFolderId
-              // mechanism (unlike tree view's inline FolderInspectorPanel) — the item
-              // panel's own folder link just jumps there and closes itself, same as
-              // clicking a breadcrumb link normally would.
-              onOpenFolder={(id) => {
-                setOpened(null);
-                setCurrentFolderId(id);
-              }}
-              onRemove={removeLibraryItem}
-              onRename={renameLibraryItem}
-              onSetTags={setLibraryItemTags}
-              onConfigure={onConfigureTflItem}
-              onMove={setMoveItemTarget}
-            />
-          )}
-          {childFolders.length === 0 && filteredItems.length === 0 ? (
-            <p className="text-muted" style={{ margin: 0 }}>
-              {typeFilter !== 'all' || tagFilter || search.trim() ? 'No content matches your search/filters.' : 'This folder is empty.'}
-            </p>
+      {selectMode && (
+        <div className="batch-bar" role="region" aria-label="Batch actions">
+          <span className="batch-count"><strong>{selectedItems.length}</strong> selected</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visibleItems.map((i) => i.id)))}>Select all{flattened ? ' shown' : ''}</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={selectedItems.length === 0} onClick={() => setSelected(new Set())}>None</button>
+          {selectedItems.length > 0 ? (
+            <Menu label="Actions" icon="zap" buttonClassName="btn btn-primary btn-sm" entries={batchEntries} />
           ) : (
-            <div className="library-grid">
-              {childFolders.map((folder) => (
-                <FolderCard
-                  key={folder.id}
-                  folder={folder}
-                  itemCount={itemCountInFolder(folder.id)}
-                  isDropTarget={dropFolderId === folder.id}
-                  onOpen={setCurrentFolderId}
-                  onRename={renameFolder}
-                  onDelete={(id) => void removeFolder(id)}
-                  onMove={setMoveFolderTarget}
-                  isDragging={draggedIdRef.current === folder.id}
-                  selectMode={selectMode}
-                  selected={selectedIds.has(folder.id)}
-                  onToggleSelect={toggleSelect}
-                  dragHandleProps={{
-                    onPointerDown: (e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      handleDragStart(folder.id);
-                    },
-                    onPointerMove: handlePointerMove,
-                    onPointerUp: handleDragEnd,
-                    onPointerCancel: handleDragEnd,
-                    style: { touchAction: 'none' },
-                  }}
-                />
-              ))}
-              {filteredItems.map((item) => (
-                <LibraryCard
-                  key={item.id}
-                  item={item}
-                  onRemove={removeLibraryItem}
-                  onRename={renameLibraryItem}
-                  onSetTags={setLibraryItemTags}
-                  onConfigure={onConfigureTflItem}
-                  onMove={folders.length > 0 ? setMoveItemTarget : undefined}
-                  onPreview={onPreviewContent}
-                  onOpen={(i) => setOpened({ type: 'item', id: i.id })}
-                  isDragging={draggedIdRef.current === item.id}
-                  selectMode={selectMode}
-                  selected={selectedIds.has(item.id)}
-                  onToggleSelect={toggleSelect}
-                  dragHandleProps={{
-                    onPointerDown: (e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      handleDragStart(item.id);
-                    },
-                    onPointerMove: handlePointerMove,
-                    onPointerUp: handleDragEnd,
-                    onPointerCancel: handleDragEnd,
-                    style: { touchAction: 'none' },
-                  }}
-                />
-              ))}
-            </div>
+            <button type="button" className="btn btn-primary btn-sm" disabled>Actions</button>
           )}
         </div>
       )}
-      {showNewFolder && (
-        <NewFolderDialog
-          onConfirm={(name) => void addFolder(name, currentFolderId)}
-          onClose={() => setShowNewFolder(false)}
+
+      {pending && <BatchConfirmDialog {...pending} onClose={() => setPending(null)} />}
+      {tagsTarget && (
+        <EditTagsDialog
+          title={tagsTarget.id === '__batch' ? `Add tags to ${plural(selectedItems.length, 'item')}` : `Tags: ${tagsTarget.name}`}
+          initial={tagsTarget.tags}
+          suggestions={allTags}
+          onSave={(tags) => {
+            if (tagsTarget.id === '__batch') {
+              void Promise.all(selectedItems.map((i) => setLibraryItemTags(i.id, [...new Set([...i.tags, ...tags])])))
+                .then(() => showToast(`Tagged ${plural(selectedItems.length, 'item')}`));
+            } else {
+              void setLibraryItemTags(tagsTarget.id, tags);
+            }
+          }}
+          onClose={() => setTagsTarget(null)}
         />
       )}
+      {showNewFolder && <NewFolderDialog onConfirm={(name) => void addFolder(name, currentFolderId)} onClose={() => setShowNewFolder(false)} />}
       {moveItemTarget && (
-        <MoveToFolderDialog
-          folders={folders}
-          title={`Move ${moveItemTarget.name}`}
-          currentFolderId={moveItemTarget.folderId ?? null}
-          onConfirm={(folderId) => void setLibraryItemFolder(moveItemTarget.id, folderId)}
-          onClose={() => setMoveItemTarget(null)}
-        />
+        <MoveToFolderDialog folders={folders} title={`Move ${moveItemTarget.name}`} currentFolderId={moveItemTarget.folderId ?? null}
+          onConfirm={(folderId) => void setLibraryItemFolder(moveItemTarget.id, folderId)} onClose={() => setMoveItemTarget(null)} />
       )}
       {showMoveSelected && (
-        <MoveToFolderDialog
-          folders={folders}
-          title={`Move ${selectedIds.size} selected`}
-          currentFolderId={currentFolderId}
-          onConfirm={(folderId) => void moveSelected(folderId)}
-          onClose={() => setShowMoveSelected(false)}
-        />
+        <MoveToFolderDialog folders={folders} title={`Move ${plural(selectedItems.length, 'item')}`} currentFolderId={currentFolderId}
+          onConfirm={(folderId) => void moveSelected(folderId)} onClose={() => setShowMoveSelected(false)} />
       )}
       {moveFolderTarget && (
-        <MoveToFolderDialog
-          folders={folders}
-          title={`Move ${moveFolderTarget.name}`}
-          currentFolderId={moveFolderTarget.parentId}
-          excludeSubtreeOf={moveFolderTarget.id}
-          onConfirm={(folderId) => {
-            void moveFolder(moveFolderTarget.id, folderId).catch((err) => showToast(err instanceof Error ? err.message : 'Move failed'));
-          }}
-          onClose={() => setMoveFolderTarget(null)}
-        />
+        <MoveToFolderDialog folders={folders} title={`Move ${moveFolderTarget.name}`} currentFolderId={moveFolderTarget.parentId} excludeSubtreeOf={moveFolderTarget.id}
+          onConfirm={(folderId) => { void moveFolder(moveFolderTarget.id, folderId).catch((err) => showToast(err instanceof Error ? err.message : 'Move failed')); }}
+          onClose={() => setMoveFolderTarget(null)} />
       )}
       {showAddChooser && (
         <LibraryAddChooserDialog

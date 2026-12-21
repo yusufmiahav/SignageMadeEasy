@@ -6,7 +6,13 @@ export interface BatchConfirmDialogProps {
   title: string;
   /** What will happen, in plain words. */
   message: ReactNode;
-  devices: Device[];
+  /** Screens this acts on — or pass `rows` (with `noun`) for anything else, e.g. library items. */
+  devices?: Device[];
+  rows?: { id: string; label: string; detail?: string }[];
+  /** Singular noun for `rows`, e.g. "item". Defaults to "screen". */
+  noun?: string;
+  /** Extra note under the list, e.g. what is being kept. */
+  note?: ReactNode;
   confirmLabel: string;
   /** Red confirm button — blanks, reboots, reinstalls or removes screens. */
   danger?: boolean;
@@ -21,9 +27,10 @@ export interface BatchConfirmDialogProps {
  * will touch (so a stray tick in select mode is caught before anything happens)
  * and only runs once the user presses the confirm button.
  */
-export function BatchConfirmDialog({ title, message, devices, confirmLabel, danger, warnOffline, onConfirm, onClose }: BatchConfirmDialogProps) {
+export function BatchConfirmDialog({ title, message, devices = [], rows, noun = 'screen', note, confirmLabel, danger, warnOffline, onConfirm, onClose }: BatchConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
   const offline = devices.filter((d) => d.status !== 'online');
+  const count = rows ? rows.length : devices.length;
 
   const run = async () => {
     setBusy(true);
@@ -40,10 +47,16 @@ export function BatchConfirmDialog({ title, message, devices, confirmLabel, dang
       <div className="batch-confirm" role="alertdialog" aria-label={title}>
         <p style={{ margin: 0 }}>{message}</p>
         <p className="batch-confirm-heading">
-          {devices.length} screen{devices.length === 1 ? '' : 's'}:
+          {count} {noun}{count === 1 ? '' : 's'}:
         </p>
         <ul className="batch-confirm-list">
-          {devices.map((d) => (
+          {rows?.map((r) => (
+            <li key={r.id}>
+              <span className="truncate">{r.label}</span>
+              {r.detail && <span className="text-muted">{r.detail}</span>}
+            </li>
+          ))}
+          {!rows && devices.map((d) => (
             <li key={d.id}>
               <span className={`status-dot ${d.status}`} />
               <span className="truncate">{d.name}</span>
@@ -51,6 +64,7 @@ export function BatchConfirmDialog({ title, message, devices, confirmLabel, dang
             </li>
           ))}
         </ul>
+        {note && <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>{note}</p>}
         {warnOffline && offline.length > 0 && (
           <p className="batch-confirm-warn">
             {offline.length} of these {offline.length === 1 ? 'is' : 'are'} offline and may not respond.
