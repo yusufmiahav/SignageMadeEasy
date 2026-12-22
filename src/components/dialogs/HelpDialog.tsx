@@ -82,10 +82,11 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
         </Section>
 
         <Section icon="calendar" title="Schedule">
-          <IconRow icon="calendar" label="Group tabs along the top">Pick which group's schedule you're viewing/editing.</IconRow>
+          <IconRow icon="search" label="Search and filters">Find a schedule by group, screen, event or location. Tap one to open it.</IconRow>
           <IconRow icon="uploadCloud" label="Add content">Adds to the everyday rolling playlist that plays when nothing else overrides it.</IconRow>
-          <IconRow icon="calendar" label="Add event">Schedules specific content for a date range — optionally only during a daily time window — replacing the rolling playlist for just that period.</IconRow>
-          <IconRow icon="monitor" label="Standalone screens">Screens with no group get their own compact schedule editor lower down, since they don't share a group's.</IconRow>
+          <IconRow icon="calendar" label="Schedule media">Schedules specific content for a date range — optionally only during a daily time window — replacing the rolling playlist for just that period.</IconRow>
+          <IconRow icon="check" label="Select">Pick several schedules and add the same event to all of them at once.</IconRow>
+          <IconRow icon="monitor" label="Single screens">Screens with no group have a schedule of their own, listed alongside the groups.</IconRow>
         </Section>
 
         <Section icon="messageCircle" title="Announcements">

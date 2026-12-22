@@ -1,303 +1,278 @@
-import { useState } from 'react';
-import { Calendar } from '../components/Calendar';
-import { PlaylistRow } from '../components/PlaylistRow';
-import { EventRow } from '../components/EventRow';
-import { DeviceScheduleCard } from '../components/DeviceScheduleCard';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
+import { Menu } from '../components/Menu';
+import { ScheduleEditor } from '../components/ScheduleEditor';
+import { ScheduleRow } from '../components/ScheduleRow';
+import { AddContentDialog } from '../components/dialogs/AddContentDialog';
+import { AddEventDialog } from '../components/dialogs/AddEventDialog';
+import { BatchConfirmDialog, type BatchConfirmDialogProps } from '../components/dialogs/BatchConfirmDialog';
+import { eventTiming, isOnDay, scheduleTargets, todayISO, whenLabel, type ScheduleTarget } from '../utils/schedule';
+import type { DeviceView } from '../components/DeviceRow';
 import type { AppState } from '../hooks/useAppState';
-import { activeContentIds, itemsForDate } from '../api/resolve';
-import { previewImageUrl } from '../components/libraryItemMeta';
-import type { LibraryItem } from '../api/types';
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
+import type { LibraryItem, ScheduleEvent } from '../api/types';
 
 interface ScheduleScreenProps {
   app: AppState;
-  onOpenAddContent: (groupId: string) => void;
-  onOpenAddEvent: (groupId: string, date?: string) => void;
-  onOpenAddContentDevice: (deviceId: string) => void;
-  onOpenAddEventDevice: (deviceId: string, date?: string) => void;
   onPreviewContent: (item: LibraryItem) => void;
 }
 
-// Sentinel for the "No location" tab — groups/standalone screens not filed under
-// any Location (or filed under one that's since been deleted, e.g. a hand-edited
-// backup import — see isUnfiled below), same fallback HomeScreen/SettingsScreen
-// already give that case.
-const NO_LOCATION = '__none__';
+type Filter = 'all' | 'today' | 'upcoming' | 'empty';
 
-export function ScheduleScreen({ app, onOpenAddContent, onOpenAddEvent, onOpenAddContentDevice, onOpenAddEventDevice, onPreviewContent }: ScheduleScreenProps) {
-  const { groups, devices, locations, library, reorderDefaultPlaylist, removeFromDefaultPlaylist, removeEvent, duplicateEvent, setItemDuration } = app;
-  const [selectedLocationTab, setSelectedLocationTab] = useState('');
-  const [selectedGroupId, setSelectedGroupId] = useState('');
-  const [calMonthOffset, setCalMonthOffset] = useState(0);
-  const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
-  const [eventsExpanded, setEventsExpanded] = useState(false);
+const VIEW_KEY = 'signagemadeeasy.scheduleView';
+const VIEWS: { value: DeviceView; label: string; icon: 'list' | 'grid' | 'sliders'; hint: string }[] = [
+  { value: 'rows', label: 'Rows', icon: 'list', hint: 'Thumbnail and details' },
+  { value: 'tiles', label: 'Tiles', icon: 'grid', hint: 'Big previews in a grid' },
+  { value: 'compact', label: 'Compact', icon: 'sliders', hint: 'Dense list for many schedules' },
+];
+
+function initialView(): DeviceView {
+  try {
+    const saved = localStorage.getItem(VIEW_KEY);
+    if (VIEWS.some((v) => v.value === saved)) return saved as DeviceView;
+  } catch { /* storage unavailable */ }
+  return 'rows';
+}
+
+function inFilter(t: ScheduleTarget, filter: Filter): boolean {
+  switch (filter) {
+    case 'all': return true;
+    case 'today': return t.events.some((e) => isOnDay(e, todayISO()));
+    case 'upcoming': return t.events.some((e) => ['later', 'upcoming'].includes(eventTiming(e).state));
+    case 'empty': return t.defaultPlaylist.length === 0;
+  }
+}
+
+type OpenDialog =
+  | { type: 'content'; target: ScheduleTarget }
+  | { type: 'event'; targets: ScheduleTarget[]; date?: string; editing?: ScheduleEvent };
+
+export function ScheduleScreen({ app, onPreviewContent }: ScheduleScreenProps) {
+  const { groups, devices, locations, library } = app;
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [view, setView] = useState<DeviceView>(initialView);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
+  // Which schedules the open "Schedule media" dialog has already saved to, so that
+  // retrying after one of several fails doesn't add the event to the others twice.
+  const savedTo = useRef(new Set<string>());
+
+  useEffect(() => {
+    try { localStorage.setItem(VIEW_KEY, view); } catch { /* storage unavailable */ }
+  }, [view]);
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
+  const targets = scheduleTargets(groups, devices, new Set(locations.map((l) => l.id)));
+  const locationName = (t: ScheduleTarget) => locations.find((l) => l.id === t.locationId)?.name ?? '';
+  const opened = targets.find((t) => t.key === openKey);
 
-  // Everything below is scoped to one Location tab at a time — with every group's
-  // full schedule editor (calendar, events, default playlist) plus a card per
-  // standalone screen all rendering at once, a hub with several locations' worth of
-  // screens turned this into one very long page with nothing to do with most of it
-  // at a glance. Same "unfiled" fallback as HomeScreen/SettingsScreen for a
-  // locationId pointing nowhere real.
-  const locationIds = new Set(locations.map((l) => l.id));
-  const isUnfiled = (locationId: string | null) => !locationId || !locationIds.has(locationId);
-  const locationsWithContent = locations.filter(
-    (loc) => groups.some((g) => g.locationId === loc.id) || devices.some((d) => !d.groupId && d.locationId === loc.id),
+  const openDialog = (d: OpenDialog) => { savedTo.current = new Set(); setDialog(d); };
+  const saveEvent = async (event: Omit<ScheduleEvent, 'id'>) => {
+    if (dialog?.type !== 'event') return;
+    const { targets: to, editing } = dialog;
+    if (editing) {
+      await (to[0].kind === 'group' ? app.updateEvent : app.updateDeviceEvent)(to[0].id, editing.id, event);
+      return;
+    }
+    const failed: string[] = [];
+    for (const t of to) {
+      if (savedTo.current.has(t.key)) continue;
+      try {
+        await (t.kind === 'group' ? app.addEvent : app.addDeviceEvent)(t.id, event);
+        savedTo.current.add(t.key);
+      } catch (err) {
+        if (to.length === 1) throw err;
+        failed.push(t.name);
+      }
+    }
+    if (failed.length > 0) throw new Error(`not saved on ${failed.join(', ')}. Press Schedule to try ${failed.length === 1 ? 'it' : 'those'} again.`);
+    exitSelect();
+  };
+
+  const exitSelect = () => { setSelectMode(false); setSelected(new Set()); };
+
+  const dialogs = (
+    <>
+      {dialog?.type === 'content' && (
+        <AddContentDialog
+          app={app}
+          alreadyIncludedIds={dialog.target.defaultPlaylist}
+          onConfirm={(ids) => (dialog.target.kind === 'group' ? app.addToDefaultPlaylist : app.addToDeviceDefaultPlaylist)(dialog.target.id, ids)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.type === 'event' && (
+        <AddEventDialog
+          app={app}
+          initialDate={dialog.date}
+          editing={dialog.editing}
+          scheduleNames={dialog.targets.map((t) => t.name)}
+          onConfirm={saveEvent}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {pending && <BatchConfirmDialog {...pending} onClose={() => setPending(null)} />}
+    </>
   );
-  const unfiledGroups = groups.filter((g) => isUnfiled(g.locationId));
-  const unfiledDevices = devices.filter((d) => !d.groupId && isUnfiled(d.locationId));
-  const locationTabs = [
-    ...locationsWithContent.map((l) => ({ id: l.id, name: l.name })),
-    ...(unfiledGroups.length > 0 || unfiledDevices.length > 0 ? [{ id: NO_LOCATION, name: 'No location' }] : []),
-  ];
-  const effectiveLocationTab = locationTabs.some((t) => t.id === selectedLocationTab) ? selectedLocationTab : (locationTabs[0]?.id ?? '');
-  const tabGroups = effectiveLocationTab === NO_LOCATION ? unfiledGroups : groups.filter((g) => g.locationId === effectiveLocationTab);
-  const tabDevices = effectiveLocationTab === NO_LOCATION ? unfiledDevices : devices.filter((d) => !d.groupId && d.locationId === effectiveLocationTab);
 
-  const effectiveGroupId = tabGroups.some((g) => g.id === selectedGroupId) ? selectedGroupId : (tabGroups[0]?.id ?? '');
-  const selectedGroup = tabGroups.find((g) => g.id === effectiveGroupId);
-
-  if (devices.length === 0) {
+  if (opened) {
+    const t = opened;
+    const isGroup = t.kind === 'group';
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <h1 style={{ margin: 0 }}>Schedule</h1>
-        <p className="text-muted" style={{ margin: 0 }}>Pair a screen first to build its schedule.</p>
-      </div>
+      <>
+        <ScheduleEditor
+          key={t.key}
+          target={t}
+          libraryById={libraryById}
+          onBack={() => setOpenKey(null)}
+          actions={{
+            addContent: () => openDialog({ type: 'content', target: t }),
+            scheduleMedia: (date) => openDialog({ type: 'event', targets: [t], date }),
+            editEvent: (editing) => openDialog({ type: 'event', targets: [t], editing }),
+            duplicateEvent: (e) => void (isGroup ? app.duplicateEvent : app.duplicateDeviceEvent)(t.id, e.id),
+            deleteEvent: (e) => setPending({
+              title: 'Delete this event?', confirmLabel: 'Delete event', danger: true, noun: 'event',
+              rows: [{ id: e.id, label: e.name, detail: whenLabel(e) }],
+              message: `${t.name} goes back to its everyday content at those times. Nothing is deleted from your library.`,
+              onConfirm: () => (isGroup ? app.removeEvent : app.removeDeviceEvent)(t.id, e.id),
+            }),
+            moveItem: (item, direction) => void (isGroup ? app.reorderDefaultPlaylist : app.reorderDeviceDefaultPlaylist)(t.id, item.id, direction),
+            removeItem: (item) => setPending({
+              title: 'Remove from every day?', confirmLabel: 'Remove', danger: true, noun: 'item',
+              rows: [{ id: item.id, label: item.name }],
+              message: `${t.name} stops playing this every day. It stays in your library.`,
+              onConfirm: () => (isGroup ? app.removeFromDefaultPlaylist : app.removeFromDeviceDefaultPlaylist)(t.id, item.id),
+            }),
+            setDuration: (item, seconds) => void app.setItemDuration(item.id, seconds),
+            preview: onPreviewContent,
+          }}
+        />
+        {dialogs}
+      </>
     );
   }
 
-  const locationTabBar = locationTabs.length > 1 && (
-    <div className="seg" style={{ flexWrap: 'wrap' }}>
-      {locationTabs.map((t) => (
-        <label key={t.id} className="seg-opt">
-          <input type="radio" name="scheduleLocationSel" checked={t.id === effectiveLocationTab} onChange={() => setSelectedLocationTab(t.id)} />
-          {t.name}
-        </label>
-      ))}
-    </div>
-  );
+  const q = query.trim().toLowerCase();
+  const searched = q
+    ? targets.filter((t) => [t.name, locationName(t), ...t.events.map((e) => e.name), ...(t.kind === 'group' ? devices.filter((d) => d.groupId === t.id).map((d) => d.name) : [])]
+      .some((text) => text.toLowerCase().includes(q)))
+    : targets;
+  const visible = searched.filter((t) => inFilter(t, filter));
+  const picked = targets.filter((t) => selected.has(t.key));
+  const currentView = VIEWS.find((v) => v.value === view)!;
+  const toggle = (key: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
-  if (!selectedGroup) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <h1 style={{ margin: 0 }}>Schedule</h1>
-        {locationTabBar}
-        {tabDevices.map((device) => (
-          <DeviceScheduleCard
-            key={device.id}
-            app={app}
-            device={device}
-            library={library}
-            onOpenAddContent={onOpenAddContentDevice}
-            onOpenAddEvent={onOpenAddEventDevice}
-            onPreviewContent={onPreviewContent}
-          />
-        ))}
-      </div>
-    );
-  }
-
-  const effectiveDate = selectedCalDate ?? todayISO();
-  const active = activeContentIds(selectedGroup);
-  const nowPlayingItem = active.ids.length > 0 ? libraryById.get(active.ids[0]) : undefined;
-  const previewImage = nowPlayingItem && previewImageUrl(nowPlayingItem);
-  const todayLabel = active.kind === 'forced' ? 'FORCED · 1920×1080' : active.kind === 'event' ? 'EVENT · 1920×1080' : 'DEFAULT · 1920×1080';
-  const todayTagClass = active.kind === 'forced' || active.kind === 'event' ? 'tag-accent' : 'tag-outline';
-
-  const dayInfo = itemsForDate(selectedGroup, effectiveDate);
-  const selectedDateLabel = new Date(`${effectiveDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const selectedDayItems = dayInfo.ids.map((id) => libraryById.get(id)).filter((i): i is NonNullable<typeof i> => !!i);
-  const selectedDayTagClass = dayInfo.kind === 'event' ? 'tag-accent' : 'tag-outline';
-
-  const defaultItems = selectedGroup.defaultPlaylist
-    .map((id) => libraryById.get(id))
-    .filter((i): i is NonNullable<typeof i> => !!i);
-
-  // A heads-up independent of eventsExpanded/the calendar selection: is there an
-  // event scheduled for TODAY specifically (regardless of whether its time window,
-  // if any, has started yet)? Uses today's real date, not whatever day is selected
-  // in the calendar below.
-  const todayForBanner = todayISO();
-  const nowForBanner = new Date();
-  const hhmmNow = `${pad2(nowForBanner.getHours())}:${pad2(nowForBanner.getMinutes())}`;
-  const todaysEvent = selectedGroup.events.find(
-    (e) => todayForBanner >= e.start && todayForBanner <= e.end && (!e.daysOfWeek || e.daysOfWeek.length === 0 || e.daysOfWeek.includes(nowForBanner.getDay())),
-  );
-  const todaysEventIsLive = !!todaysEvent && (!todaysEvent.startTime || !todaysEvent.endTime || (hhmmNow >= todaysEvent.startTime && hhmmNow <= todaysEvent.endTime));
+  const sections = [
+    ...locations.map((l) => ({ id: l.id, name: l.name, rows: visible.filter((t) => t.locationId === l.id) })),
+    { id: '', name: 'No location', rows: visible.filter((t) => !t.locationId) },
+  ].filter((s) => s.rows.length > 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <h1 style={{ margin: 0 }}>Schedule</h1>
+    <div className="home schedule">
+      <div className="page-head"><h1>Schedule</h1></div>
 
-      {locationTabBar}
-
-      {tabGroups.length > 0 && (
-        <div className="seg" style={{ flexWrap: 'wrap' }}>
-          {tabGroups.map((g) => (
-            <label key={g.id} className="seg-opt">
-              <input type="radio" name="scheduleGroupSel" checked={g.id === effectiveGroupId} onChange={() => setSelectedGroupId(g.id)} />
-              {g.name}
-            </label>
-          ))}
-        </div>
-      )}
-
-      {todaysEvent && (
-        <div className="dialog-warning">
-          <Icon name="alertTriangle" size={16} />
-          <span>
-            {todaysEvent.startTime && todaysEvent.endTime
-              ? `! EVENT TODAY AT ${todaysEvent.startTime}–${todaysEvent.endTime} "${todaysEvent.name}" ${todaysEventIsLive ? 'is playing' : 'will play'} !`
-              : `! EVENT TODAY — "${todaysEvent.name}" is playing all day !`}
-          </span>
-        </div>
-      )}
-
-      <div
-        className={`preview-box preview-box-compact${active.kind === 'forced' ? ' preview-box-forced' : ''}`}
-        style={
-          previewImage
-            ? { backgroundImage: `url(${previewImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-            : undefined
-        }
-      >
-        <span className={`tag ${todayTagClass}`} style={{ position: 'absolute', top: 6, left: 6, fontSize: 9, zIndex: 1 }}>{todayLabel}</span>
-        {!previewImage && (
-          <span className="preview-box-label" style={{ fontSize: 13 }}>{nowPlayingItem ? nowPlayingItem.name : '—'}</span>
-        )}
-        {nowPlayingItem && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon thumb-remove"
-            aria-label="Preview content"
-            title="Preview what this screen would actually show"
-            style={{ zIndex: 1 }}
-            onClick={() => onPreviewContent(nowPlayingItem)}
-          >
-            <Icon name="eye" size={13} />
-          </button>
-        )}
-        {active.kind === 'forced' && (
-          <div className="force-watermark" aria-hidden="true">
-            {Array.from({ length: 14 }, (_, i) => (
-              <span key={i}>Force content enabled</span>
-            ))}
+      {targets.length > 0 && (
+        <>
+          <div className="home-search">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              className="input"
+              placeholder="Search groups, screens, events or locations"
+              aria-label="Search schedules"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
+            />
+            {query && (
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Clear search" onClick={() => setQuery('')}><Icon name="x" size={15} /></button>
+            )}
+            {q && <span className="home-search-count" aria-live="polite">{visible.length} found</span>}
           </div>
-        )}
-      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <h2 style={{ margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>Every day</h2>
-        {defaultItems.length === 0 ? (
-          <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>Nothing yet — add from your library.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {defaultItems.map((item, i) => (
-              <PlaylistRow
-                key={item.id}
-                item={item}
-                order={i + 1}
-                upDisabled={i === 0}
-                downDisabled={i === defaultItems.length - 1}
-                onMoveUp={() => reorderDefaultPlaylist(selectedGroup.id, item.id, 'up')}
-                onMoveDown={() => reorderDefaultPlaylist(selectedGroup.id, item.id, 'down')}
-                onRemove={() => removeFromDefaultPlaylist(selectedGroup.id, item.id)}
-                onSetDuration={(durationSec) => setItemDuration(item.id, durationSec)}
+          <div className="filter-bar">
+            <div className="chip-group" role="radiogroup" aria-label="Show schedules">
+              {([['all', 'All'], ['today', 'Event today'], ['upcoming', 'Upcoming'], ['empty', 'Empty']] as const).map(([value, label]) => (
+                <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip${filter === value ? ' is-active' : ''}`} onClick={() => setFilter(value)}>
+                  {label} <span className="chip-count">{searched.filter((t) => inFilter(t, value)).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="filter-bar-end">
+              <Menu
+                label={`View: ${currentView.label}`}
+                icon={currentView.icon}
+                compact
+                buttonClassName="chip chip-view"
+                entries={[
+                  { heading: 'Show schedules as' },
+                  ...VIEWS.map((v) => ({ label: v.label, icon: v.icon, hint: v.hint, checked: view === v.value, onSelect: () => setView(v.value) })),
+                ]}
+              />
+              <button type="button" className={`chip${selectMode ? ' is-active' : ''}`} aria-pressed={selectMode} onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}>
+                <Icon name={selectMode ? 'x' : 'check'} size={14} /> {selectMode ? 'Done' : 'Select'}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {targets.length === 0 ? (
+        <div className="empty-state">
+          <Icon name="calendar" size={30} />
+          <p className="text-muted" style={{ margin: 0 }}>Add a screen or a group on Home first, then build its schedule here.</p>
+        </div>
+      ) : sections.length === 0 ? (
+        <div className="empty-state">
+          <p className="text-muted" style={{ margin: 0 }}>No schedules match{q ? ` “${query.trim()}”` : ' this filter'}.</p>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setQuery(''); setFilter('all'); }}>Show all schedules</button>
+        </div>
+      ) : sections.map((s) => (
+        <section key={s.id} className="location-section">
+          {locations.length > 0 && (
+            <div className="location-head">
+              <Icon name="mapPin" size={15} />
+              <h2>{s.name}</h2>
+              <span className="group-head-count">{s.rows.length} schedule{s.rows.length === 1 ? '' : 's'}</span>
+            </div>
+          )}
+          <div className={`device-list view-${view}`}>
+            {s.rows.map((t) => (
+              <ScheduleRow
+                key={t.key}
+                target={t}
+                view={view}
+                libraryById={libraryById}
+                selectMode={selectMode}
+                selected={selected.has(t.key)}
+                onToggleSelect={toggle}
+                onOpen={(x) => { exitSelect(); setOpenKey(x.key); }}
+                onScheduleMedia={(x) => openDialog({ type: 'event', targets: [x] })}
+                onAddContent={(x) => openDialog({ type: 'content', target: x })}
               />
             ))}
           </div>
-        )}
-        <button type="button" className="btn btn-secondary btn-block" style={{ marginTop: 0 }} onClick={() => onOpenAddContent(selectedGroup.id)}>
-          Add content
-        </button>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>Events</h2>
-          <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '4px 6px' }} onClick={() => onOpenAddEvent(selectedGroup.id)}>
-            + Schedule media
-          </button>
-        </div>
-
-        <Calendar
-          events={selectedGroup.events}
-          monthOffset={calMonthOffset}
-          selectedDate={effectiveDate}
-          onSelectDate={setSelectedCalDate}
-          onActivateDate={(date) => onOpenAddEvent(selectedGroup.id, date)}
-          onPrevMonth={() => setCalMonthOffset((o) => o - 1)}
-          onNextMonth={() => setCalMonthOffset((o) => o + 1)}
-        />
-
-        <div className="card" style={{ gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{selectedDateLabel}</span>
-            <span className={`tag ${selectedDayTagClass}`}>{dayInfo.label}</span>
-          </div>
-          <button type="button" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onOpenAddEvent(selectedGroup.id, effectiveDate)}>
-            <Icon name="plus" size={14} /> Schedule media on this day
-          </button>
-          {selectedDayItems.length === 0 ? (
-            <p className="text-muted" style={{ margin: 0, fontSize: 12 }}>Nothing scheduled.</p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {selectedDayItems.map((item) => (
-                <div key={item.id} className="text-muted" style={{ fontSize: 12 }}>{item.name}</div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {selectedGroup.events.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ fontSize: 12, padding: '4px 6px', alignSelf: 'flex-start', gap: 6 }}
-              aria-expanded={eventsExpanded}
-              onClick={() => setEventsExpanded((v) => !v)}
-            >
-              <Icon name={eventsExpanded ? 'chevronUp' : 'chevronDown'} size={13} />
-              All events ({selectedGroup.events.length})
-            </button>
-            {eventsExpanded && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {selectedGroup.events.map((ev) => (
-                  <EventRow
-                    key={ev.id}
-                    event={ev}
-                    onRemove={() => removeEvent(selectedGroup.id, ev.id)}
-                    onDuplicate={() => duplicateEvent(selectedGroup.id, ev.id)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {tabDevices.map((device) => (
-        <DeviceScheduleCard
-          key={device.id}
-          app={app}
-          device={device}
-          library={library}
-          onOpenAddContent={onOpenAddContentDevice}
-          onOpenAddEvent={onOpenAddEventDevice}
-          onPreviewContent={onPreviewContent}
-        />
+        </section>
       ))}
+
+      {selectMode && (
+        <div className="batch-bar" role="region" aria-label="Batch actions">
+          <span className="batch-count"><strong>{picked.length}</strong> selected</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set(visible.map((t) => t.key)))}>Select all{q || filter !== 'all' ? ' shown' : ''}</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={picked.length === 0} onClick={() => setSelected(new Set())}>None</button>
+          <button type="button" className="btn btn-primary btn-sm" disabled={picked.length === 0} onClick={() => openDialog({ type: 'event', targets: picked })}>
+            <Icon name="calendar" size={14} /> Schedule media…
+          </button>
+        </div>
+      )}
+      {dialogs}
     </div>
   );
 }

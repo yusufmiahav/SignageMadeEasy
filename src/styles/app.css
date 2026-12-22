@@ -877,10 +877,6 @@ button.calendar-cell.has-event { background: var(--color-accent-100); color: var
 :root[data-theme='dark'] button.calendar-cell.has-event { background: #3a1f19; color: #ffb4a3; }
 .calendar-hint { margin: 0; font-size: 12px; color: var(--muted); text-align: center; }
 .settings-row-group { width: auto; max-width: 160px; min-height: 34px; padding: 4px 8px; font-size: 13px; }
-.schedule-card-toggle {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 2px 0; border: 0; background: none;
-  color: var(--color-text); font: inherit; cursor: pointer; min-height: 40px;
-}
 @media (max-width: 420px) {
   .chip { padding: 4px 9px; font-size: 12px; gap: 4px; }
   .filter-bar { flex-wrap: nowrap; }
@@ -941,7 +937,43 @@ button.calendar-cell.has-event { background: var(--color-accent-100); color: var
 .page-head-actions { flex-wrap: wrap; }
 @media (max-width: 520px) {
   /* Four usage chips + filter/view/select don't fit one phone line — wrap instead of overlapping. */
-  .library .filter-bar { flex-wrap: wrap; }
-  .library .filter-bar .chip-group { max-width: 100%; overflow-x: auto; }
-  .library .filter-bar-end { margin-left: auto; }
+  .library .filter-bar, .schedule .filter-bar { flex-wrap: wrap; }
+  .library .filter-bar .chip-group, .schedule .filter-bar .chip-group { max-width: 100%; overflow-x: auto; }
+  .library .filter-bar-end, .schedule .filter-bar-end { margin-left: auto; }
+}
+
+/* — Schedule — */
+.folder-open.device-row-name { display: block; }
+.schedule h2 { margin: 0; font-size: 17px; }
+.schedule section { min-width: 0; }
+.schedule-now .device-row-thumb { width: 128px; }
+.schedule-note { margin: 0; font-size: 13px; color: var(--muted); }
+.schedule-empty { margin: 0; font-size: 13px; }
+.schedule-grid { display: grid; gap: 24px; }
+.schedule-everyday, .schedule-events, .schedule-calendar { display: flex; flex-direction: column; gap: 8px; }
+.schedule-item-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.schedule-item-row.is-ended { opacity: 0.65; }
+.schedule-item-meta { flex-wrap: wrap; row-gap: 2px; }
+.everyday-duration { display: inline-flex; align-items: center; gap: 6px; }
+.everyday-duration .input { width: 58px; min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.schedule-ended-toggle { align-self: flex-start; }
+.schedule-day { border-top: 1px solid var(--row-border); padding-top: 10px; }
+.schedule-day ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.schedule-day li { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 6px 0; }
+.schedule-day-time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.schedule-clash { display: block; font-size: 12px; color: var(--color-danger); }
+@media (min-width: 1000px) {
+  .schedule-grid { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: 'everyday calendar' 'events calendar'; grid-template-rows: auto 1fr; }
+  .schedule-everyday { grid-area: everyday; }
+  .schedule-calendar { grid-area: calendar; }
+  .schedule-events { grid-area: events; }
+}
+@media (max-width: 767px) {
+  /* Everyday items and events stay on one line each; only the list rows give their controls a line of their own. */
+  .schedule-item-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .schedule-item-row .device-row-controls { grid-column: auto; gap: 0; }
+  .schedule-item-row .device-row-thumb { width: 52px; }
+  .everyday-row .btn-icon { min-width: 34px; }
+  .schedule-now .device-row-thumb { width: 104px; }
+  .everyday-duration .input { min-height: 34px; font-size: 16px; }
 }

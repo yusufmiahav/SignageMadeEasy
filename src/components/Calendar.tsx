@@ -1,7 +1,7 @@
 import { Icon } from './icons/Icon';
 import type { ScheduleEvent } from '../api/types';
 
-const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -32,7 +32,7 @@ export function Calendar({ events, monthOffset, selectedDate, onSelectDate, onAc
   const todayStr = toISODate(now);
   const monthLabel = viewed.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
-  const leadingBlanks = viewed.getDay();
+  const leadingBlanks = (viewed.getDay() + 6) % 7; // weeks start on Monday
   const cells: { day: number; dateStr: string; eventName: string }[] = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${pad2(month + 1)}-${pad2(d)}`;

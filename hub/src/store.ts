@@ -498,6 +498,18 @@ export function addEvent(groupId: string, event: Omit<ScheduleEvent, 'id'>): Sch
   return { id, ...event };
 }
 
+/** Replaces everything about an event except its id. False if it isn't there (e.g. deleted from another browser). */
+export function updateEvent(groupId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): boolean {
+  return updateEventRow('groupId', groupId, eventId, event);
+}
+
+function updateEventRow(ownerColumn: 'groupId' | 'deviceId', ownerId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): boolean {
+  return db.prepare(`UPDATE events SET name = ?, start = ?, end = ?, libIds = ?, startTime = ?, endTime = ?, daysOfWeek = ? WHERE id = ? AND ${ownerColumn} = ?`).run(
+    event.name, event.start, event.end, JSON.stringify(event.libIds), event.startTime ?? null, event.endTime ?? null,
+    event.daysOfWeek && event.daysOfWeek.length > 0 ? JSON.stringify(event.daysOfWeek) : null, eventId, ownerId,
+  ).changes > 0;
+}
+
 export function removeEvent(groupId: string, eventId: string): void {
   db.prepare('DELETE FROM events WHERE id = ? AND groupId = ?').run(eventId, groupId);
 }
@@ -848,6 +860,10 @@ export function addDeviceEvent(deviceId: string, event: Omit<ScheduleEvent, 'id'
     event.daysOfWeek && event.daysOfWeek.length > 0 ? JSON.stringify(event.daysOfWeek) : null,
   );
   return { id, ...event };
+}
+
+export function updateDeviceEvent(deviceId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): boolean {
+  return updateEventRow('deviceId', deviceId, eventId, event);
 }
 
 export function removeDeviceEvent(deviceId: string, eventId: string): void {

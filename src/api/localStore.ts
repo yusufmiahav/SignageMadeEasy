@@ -493,6 +493,13 @@ class LocalStoreClient implements SignageApiClient {
     return ev;
   }
 
+  async updateEvent(groupId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): Promise<void> {
+    const owner = this.data.groups.find((x) => x.id === groupId);
+    if (!owner?.events.some((e) => e.id === eventId)) throw new Error('That event no longer exists');
+    owner.events = owner.events.map((e) => (e.id === eventId ? { id: eventId, ...event } : e));
+    this.persist();
+  }
+
   async removeEvent(groupId: string, eventId: string): Promise<void> {
     const group = this.data.groups.find((g) => g.id === groupId);
     if (group) group.events = group.events.filter((e) => e.id !== eventId);
@@ -721,6 +728,13 @@ class LocalStoreClient implements SignageApiClient {
     if (device) device.events.push(ev);
     this.persist();
     return ev;
+  }
+
+  async updateDeviceEvent(deviceId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): Promise<void> {
+    const owner = this.data.devices.find((x) => x.id === deviceId);
+    if (!owner?.events.some((e) => e.id === eventId)) throw new Error('That event no longer exists');
+    owner.events = owner.events.map((e) => (e.id === eventId ? { id: eventId, ...event } : e));
+    this.persist();
   }
 
   async removeDeviceEvent(deviceId: string, eventId: string): Promise<void> {

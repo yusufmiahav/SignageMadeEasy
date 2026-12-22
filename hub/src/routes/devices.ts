@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isIPv4 } from 'node:net';
 import { Router, type Request } from 'express';
 import * as store from '../store.js';
+import { parseEventInput } from '../scheduleEventInput.js';
 import * as piAgent from '../piAgent.js';
 import * as tapoPower from '../tapoPower.js';
 import { requireAuth } from '../auth.js';
@@ -468,17 +469,16 @@ devicesRouter.post('/:id/playlist/:libId/reorder', (req, res) => {
 });
 
 devicesRouter.post('/:id/events', (req, res) => {
-  const { name, start, end, libIds, startTime, endTime, daysOfWeek } = req.body ?? {};
-  if (typeof name !== 'string' || typeof start !== 'string' || typeof end !== 'string' || !Array.isArray(libIds)) {
-    return res.status(400).json({ error: 'name, start, end, libIds are required' });
-  }
-  if ((startTime !== undefined && typeof startTime !== 'string') || (endTime !== undefined && typeof endTime !== 'string')) {
-    return res.status(400).json({ error: 'startTime/endTime must be strings when provided' });
-  }
-  if (daysOfWeek !== undefined && (!Array.isArray(daysOfWeek) || daysOfWeek.some((d) => typeof d !== 'number' || d < 0 || d > 6))) {
-    return res.status(400).json({ error: 'daysOfWeek must be an array of numbers 0-6 when provided' });
-  }
-  res.status(201).json(store.addDeviceEvent(req.params.id, { name, start, end, libIds, startTime, endTime, daysOfWeek }));
+  const input = parseEventInput(req.body);
+  if ('error' in input) return res.status(400).json({ error: input.error });
+  res.status(201).json(store.addDeviceEvent(req.params.id, input.event));
+});
+
+devicesRouter.put('/:id/events/:eventId', (req, res) => {
+  const input = parseEventInput(req.body);
+  if ('error' in input) return res.status(400).json({ error: input.error });
+  if (!store.updateDeviceEvent(req.params.id, req.params.eventId, input.event)) return res.status(404).json({ error: 'That event no longer exists' });
+  res.status(204).end();
 });
 
 devicesRouter.delete('/:id/events/:eventId', (req, res) => {

@@ -10,8 +10,6 @@ import { PairDeviceDialog } from './components/dialogs/PairDeviceDialog';
 import { AddChooserDialog } from './components/dialogs/AddChooserDialog';
 import { AddLocationDialog } from './components/dialogs/AddLocationDialog';
 import { AddGroupDialog } from './components/dialogs/AddGroupDialog';
-import { AddContentDialog } from './components/dialogs/AddContentDialog';
-import { AddEventDialog } from './components/dialogs/AddEventDialog';
 import { AddAnnouncementDialog } from './components/dialogs/AddAnnouncementDialog';
 import { AddNdiSourceDialog } from './components/dialogs/AddNdiSourceDialog';
 import { AddTflStatusDialog } from './components/dialogs/AddTflStatusDialog';
@@ -43,11 +41,7 @@ type DialogState =
   /** `locationId` pre-files the new group under that Location — set when "Add group" is clicked from within a Location's section on Home; null from the top-level "+" chooser or Home's own header button. */
   | { type: 'addGroup'; locationId: string | null }
   | { type: 'uploadContent' }
-  | { type: 'addContent'; groupId: string }
-  | { type: 'addEvent'; groupId: string; date?: string }
   /** Same two dialogs, scoped to a single standalone screen (no group) instead of a group. */
-  | { type: 'addContentDevice'; deviceId: string }
-  | { type: 'addEventDevice'; deviceId: string; date?: string }
   | { type: 'addAnnouncement' }
   | { type: 'addNdiSource' }
   | { type: 'addTflStatus' }
@@ -168,10 +162,6 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
         {tab === 'schedule' && (
           <ScheduleScreen
             app={app}
-            onOpenAddContent={(groupId) => setDialog({ type: 'addContent', groupId })}
-            onOpenAddEvent={(groupId, date) => setDialog({ type: 'addEvent', groupId, date })}
-            onOpenAddContentDevice={(deviceId) => setDialog({ type: 'addContentDevice', deviceId })}
-            onOpenAddEventDevice={(deviceId, date) => setDialog({ type: 'addEventDevice', deviceId, date })}
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
           />
         )}
@@ -213,28 +203,6 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
       {dialog?.type === 'addLocation' && <AddLocationDialog app={app} onClose={closeDialog} />}
       {dialog?.type === 'addGroup' && <AddGroupDialog app={app} locationId={dialog.locationId} onClose={closeDialog} />}
       {dialog?.type === 'uploadContent' && <UploadContentDialog app={app} onClose={closeDialog} />}
-      {dialog?.type === 'addContent' && (
-        <AddContentDialog
-          app={app}
-          alreadyIncludedIds={app.groups.find((g) => g.id === dialog.groupId)?.defaultPlaylist ?? []}
-          onConfirm={(ids) => app.addToDefaultPlaylist(dialog.groupId, ids)}
-          onClose={closeDialog}
-        />
-      )}
-      {dialog?.type === 'addEvent' && (
-        <AddEventDialog app={app} initialDate={dialog.date} onConfirm={(event) => app.addEvent(dialog.groupId, event)} onClose={closeDialog} />
-      )}
-      {dialog?.type === 'addContentDevice' && (
-        <AddContentDialog
-          app={app}
-          alreadyIncludedIds={app.devices.find((d) => d.id === dialog.deviceId)?.defaultPlaylist ?? []}
-          onConfirm={(ids) => app.addToDeviceDefaultPlaylist(dialog.deviceId, ids)}
-          onClose={closeDialog}
-        />
-      )}
-      {dialog?.type === 'addEventDevice' && (
-        <AddEventDialog app={app} initialDate={dialog.date} onConfirm={(event) => app.addDeviceEvent(dialog.deviceId, event)} onClose={closeDialog} />
-      )}
       {dialog?.type === 'addAnnouncement' && <AddAnnouncementDialog app={app} onClose={closeDialog} />}
       {dialog?.type === 'addNdiSource' && <AddNdiSourceDialog app={app} onClose={closeDialog} />}
       {dialog?.type === 'addTflStatus' && <AddTflStatusDialog app={app} onClose={closeDialog} />}

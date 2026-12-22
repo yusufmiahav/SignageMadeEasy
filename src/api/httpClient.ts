@@ -119,6 +119,7 @@ export const httpClient: SignageApiClient = {
   reorderDefaultPlaylist: (groupId, libId, direction) =>
     request<void>(`/api/groups/${groupId}/playlist/${libId}/reorder`, { method: 'POST', ...json({ direction }) }),
   addEvent: (groupId, event) => request<ScheduleEvent>(`/api/groups/${groupId}/events`, { method: 'POST', ...json(event) }),
+  updateEvent: (groupId, eventId, event) => request<void>(`/api/groups/${groupId}/events/${eventId}`, { method: 'PUT', ...json(event) }),
   removeEvent: (groupId, eventId) => request<void>(`/api/groups/${groupId}/events/${eventId}`, { method: 'DELETE' }),
   setForcedContent: (groupId, libId) => request<void>(`/api/groups/${groupId}/forced`, { method: 'PUT', ...json({ libId }) }),
   setForcedPlaylist: (groupId, libIds) => request<void>(`/api/groups/${groupId}/forced-playlist`, { method: 'PUT', ...json({ libIds }) }),
@@ -182,6 +183,7 @@ export const httpClient: SignageApiClient = {
   reorderDeviceDefaultPlaylist: (deviceId, libId, direction) =>
     request<void>(`/api/devices/${deviceId}/playlist/${libId}/reorder`, { method: 'POST', ...json({ direction }) }),
   addDeviceEvent: (deviceId, event) => request<ScheduleEvent>(`/api/devices/${deviceId}/events`, { method: 'POST', ...json(event) }),
+  updateDeviceEvent: (deviceId, eventId, event) => request<void>(`/api/devices/${deviceId}/events/${eventId}`, { method: 'PUT', ...json(event) }),
   removeDeviceEvent: (deviceId, eventId) => request<void>(`/api/devices/${deviceId}/events/${eventId}`, { method: 'DELETE' }),
 
   // Pairing helpers

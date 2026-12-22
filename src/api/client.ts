@@ -99,6 +99,8 @@ export interface SignageApiClient {
   removeFromDefaultPlaylist(groupId: string, libId: string): Promise<void>;
   reorderDefaultPlaylist(groupId: string, libId: string, direction: 'up' | 'down'): Promise<void>;
   addEvent(groupId: string, event: Omit<ScheduleEvent, 'id'>): Promise<ScheduleEvent>;
+  /** Replaces everything about an existing event except its id. */
+  updateEvent(groupId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): Promise<void>;
   removeEvent(groupId: string, eventId: string): Promise<void>;
   /** @deprecated Single-item convenience wrapper — sets the forced playlist to `[libId]`, or clears it when `null`. Prefer setForcedPlaylist/addToForcedPlaylist for a multi-item forced sequence. */
   setForcedContent(groupId: string, libId: string | null): Promise<void>;
@@ -263,6 +265,7 @@ export interface SignageApiClient {
   removeFromDeviceDefaultPlaylist(deviceId: string, libId: string): Promise<void>;
   reorderDeviceDefaultPlaylist(deviceId: string, libId: string, direction: 'up' | 'down'): Promise<void>;
   addDeviceEvent(deviceId: string, event: Omit<ScheduleEvent, 'id'>): Promise<ScheduleEvent>;
+  updateDeviceEvent(deviceId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>): Promise<void>;
   removeDeviceEvent(deviceId: string, eventId: string): Promise<void>;
 
   /**

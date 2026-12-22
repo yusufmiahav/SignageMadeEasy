@@ -21,29 +21,36 @@ function todayISO(): string {
 
 interface AddEventDialogProps {
   app: AppState;
+  /** An existing event to change, instead of adding a new one. */
+  editing?: ScheduleEvent;
+  /** The groups/screens this is for, named in the dialog. */
+  scheduleNames: string[];
   onConfirm: (event: Omit<ScheduleEvent, 'id'>) => Promise<unknown>;
   onClose: () => void;
   /** Pre-fills start and end — set when opened by tapping a calendar day twice. */
   initialDate?: string;
 }
 
-export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEventDialogProps) {
+export function AddEventDialog({ app, onConfirm, onClose, initialDate, editing, scheduleNames }: AddEventDialogProps) {
   const { library, folders } = app;
-  const [name, setName] = useState('');
-  const [start, setStart] = useState(initialDate ?? todayISO());
-  const [end, setEnd] = useState(initialDate ?? todayISO());
+  const [name, setName] = useState(editing?.name ?? '');
+  const [start, setStart] = useState(editing?.start ?? initialDate ?? todayISO());
+  const [end, setEnd] = useState(editing?.end ?? initialDate ?? todayISO());
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [allDay, setAllDay] = useState(true);
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('17:00');
-  const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [recurring, setRecurring] = useState(false);
+  const [allDay, setAllDay] = useState(!editing?.startTime || !editing.endTime);
+  const [startTime, setStartTime] = useState(editing?.startTime ?? '09:00');
+  const [endTime, setEndTime] = useState(editing?.endTime ?? '17:00');
+  // Items since deleted from the library can't be shown or unticked, so they're dropped.
+  const [checked, setChecked] = useState<Set<string>>(() => new Set(editing?.libIds.filter((id) => library.some((i) => i.id === id))));
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [recurring, setRecurring] = useState(!!editing?.daysOfWeek?.length);
   // Pre-checked to the most common recurring case ("every weekday") the moment
   // recurring is turned on, rather than starting empty and forcing a pick of all 7.
-  const [days, setDays] = useState<Set<number>>(new Set([1, 2, 3, 4, 5]));
+  const [days, setDays] = useState<Set<number>>(new Set(editing?.daysOfWeek?.length ? editing.daysOfWeek : [1, 2, 3, 4, 5]));
 
   const toggle = (id: string) => {
+    setConfirmEmpty(false);
     setChecked((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -69,7 +76,10 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
     if (recurring && days.size === 0) return setError('Pick at least one day of the week.');
     // An event with no items is valid (the screen shows nothing for that window),
     // but it's usually a mistake — check first.
-    if (checked.size === 0 && !window.confirm('No media picked — the screen will show nothing during this event. Schedule it anyway?')) return;
+    if (checked.size === 0 && !confirmEmpty) {
+      setError('');
+      return setConfirmEmpty(true);
+    }
     setError('');
     setSaving(true);
     const fallbackName = new Date(`${start}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -90,7 +100,10 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
   };
 
   return (
-    <DialogShell title={initialDate ? `Schedule media · ${new Date(`${initialDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Schedule media'} onClose={onClose}>
+    <DialogShell title={editing ? 'Edit event' : initialDate ? `Schedule media · ${new Date(`${initialDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'Schedule media'} onClose={onClose}>
+      <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>
+        For {scheduleNames.length > 3 ? `${scheduleNames.slice(0, 3).join(', ')} and ${scheduleNames.length - 3} more` : scheduleNames.join(', ')}
+      </p>
       <div className="field">
         <label htmlFor="ev-name">Name <span className="text-muted">(optional)</span></label>
         <input className="input" id="ev-name" placeholder="e.g. Back to School Promo" value={name} onChange={(e) => setName(e.target.value)} />
@@ -98,7 +111,7 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div className="field">
           <label htmlFor="ev-start">Starts</label>
-          <input className="input" id="ev-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+          <input className="input" id="ev-start" type="date" value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} />
         </div>
         <div className="field">
           <label htmlFor="ev-end">Ends</label>
@@ -108,7 +121,7 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ fontSize: 13 }}>Only on certain days of the week</span>
         <label className="toggle">
-          <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />
+          <input type="checkbox" aria-label="Only on certain days of the week" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />
           <span className="toggle-track">
             <span className="toggle-dot" />
           </span>
@@ -182,11 +195,12 @@ export function AddEventDialog({ app, onConfirm, onClose, initialDate }: AddEven
           )}
         />
       </div>
+      {confirmEmpty && <div className="dialog-warning" role="alert">No media picked, so screens will show nothing during this event. Pick some above, or press again to save it like this.</div>}
       {error && <div className="dialog-warning" role="alert">{error}</div>}
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void confirm()}>
-          {checked.size > 0 ? `Schedule ${checked.size} item${checked.size === 1 ? '' : 's'}` : 'Schedule'}
+          {confirmEmpty ? 'Save with nothing showing' : editing ? 'Save changes' : checked.size > 0 ? `Schedule ${checked.size} item${checked.size === 1 ? '' : 's'}` : 'Schedule'}
         </button>
       </div>
     </DialogShell>

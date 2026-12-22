@@ -452,8 +452,13 @@ export function useAppState() {
     return ev;
   }, [refreshGroups]);
 
+  const updateEvent = useCallback(async (groupId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>) => {
+    await api.updateEvent(groupId, eventId, event);
+    await refreshGroups();
+  }, [refreshGroups]);
+
+  // The Schedule screen asks first, in its own popup.
   const removeEvent = useCallback(async (groupId: string, eventId: string) => {
-    if (!window.confirm('Delete this scheduled event?')) return;
     await api.removeEvent(groupId, eventId);
     await refreshGroups();
   }, [refreshGroups]);
@@ -709,8 +714,12 @@ export function useAppState() {
     return ev;
   }, [refreshDevices]);
 
+  const updateDeviceEvent = useCallback(async (deviceId: string, eventId: string, event: Omit<ScheduleEvent, 'id'>) => {
+    await api.updateDeviceEvent(deviceId, eventId, event);
+    await refreshDevices();
+  }, [refreshDevices]);
+
   const removeDeviceEvent = useCallback(async (deviceId: string, eventId: string) => {
-    if (!window.confirm('Delete this scheduled event?')) return;
     await api.removeDeviceEvent(deviceId, eventId);
     await refreshDevices();
   }, [refreshDevices]);
@@ -1080,6 +1089,7 @@ export function useAppState() {
     removeFromDefaultPlaylist,
     reorderDefaultPlaylist,
     addEvent,
+    updateEvent,
     removeEvent,
     duplicateEvent,
     setForcedPlaylist,
@@ -1130,6 +1140,7 @@ export function useAppState() {
     removeFromDeviceDefaultPlaylist,
     reorderDeviceDefaultPlaylist,
     addDeviceEvent,
+    updateDeviceEvent,
     removeDeviceEvent,
     duplicateDeviceEvent,
     scanNetwork,

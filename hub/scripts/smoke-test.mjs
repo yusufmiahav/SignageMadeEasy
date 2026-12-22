@@ -114,6 +114,11 @@ check('remove from playlist', (await call('DELETE', `/api/groups/${g}/playlist/$
 const today = new Date().toISOString().slice(0, 10);
 const ev = await call('POST', `/api/groups/${g}/events`, { name: 'Open day', start: today, end: today, libIds: [clock.json.id] });
 check('add schedule event', ev.status === 201);
+check('edit event', (await call('PUT', `/api/groups/${g}/events/${ev.json.id}`, { name: 'Open evening', start: today, end: today, libIds: [clock.json.id], startTime: '17:00', endTime: '20:00' })).status === 204);
+const edited = (await call('GET', '/api/groups')).json.find((x) => x.id === g).events.find((e) => e.id === ev.json.id);
+check('edit saved in place', edited?.name === 'Open evening' && edited.startTime === '17:00', JSON.stringify(edited));
+check('editing a missing event is a 404', (await call('PUT', `/api/groups/${g}/events/nope`, { name: 'x', start: today, end: today, libIds: [] })).status === 404);
+check('edit rejects missing fields', (await call('PUT', `/api/groups/${g}/events/${ev.json.id}`, { name: 'x' })).status === 400);
 check('event rejects missing fields', (await call('POST', `/api/groups/${g}/events`, { name: 'x' })).status === 400);
 const as = await call('POST', `/api/groups/${g}/announcement-schedules`, { announcementId: ann.json.id, startDate: today, endDate: today, startTime: '09:00', endTime: '17:00' });
 check('add announcement schedule', as.status === 201, JSON.stringify(as.json));
@@ -142,6 +147,7 @@ check('standalone reorder', (await call('POST', `/api/devices/${s}/playlist/${cl
 check('standalone remove', (await call('DELETE', `/api/devices/${s}/playlist/${clock.json.id}`)).status === 204);
 const dev2ev = await call('POST', `/api/devices/${s}/events`, { name: 'Lunch', start: today, end: today, libIds: [clock.json.id], startTime: '12:00', endTime: '13:00', daysOfWeek: [1, 2, 3, 4, 5] });
 check('standalone event', dev2ev.status === 201);
+check('standalone event edit', (await call('PUT', `/api/devices/${s}/events/${dev2ev.json.id}`, { name: 'Late lunch', start: today, end: today, libIds: [clock.json.id], startTime: '13:00', endTime: '14:00' })).status === 204);
 check('standalone event delete', (await call('DELETE', `/api/devices/${s}/events/${dev2ev.json.id}`)).status === 204);
 check('standalone force', (await call('PUT', `/api/devices/${s}/forced`, { libId: img.json.id })).status === 204);
 check('standalone unforce', (await call('PUT', `/api/devices/${s}/forced`, { libId: null })).status === 204);
