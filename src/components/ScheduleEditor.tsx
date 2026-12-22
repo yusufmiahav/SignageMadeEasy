@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { ActiveTag } from './ActiveTag';
 import { Calendar } from './Calendar';
 import { EventRow } from './EventRow';
@@ -32,6 +32,8 @@ export function ScheduleEditor({ target, libraryById, actions, onBack }: Schedul
   const [monthOffset, setMonthOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(todayISO());
   const [showEnded, setShowEnded] = useState(false);
+  // Opened from a row that may be far down the list.
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
 
   const resolve = (ids: string[]) => ids.map((id) => libraryById.get(id)).filter((i): i is LibraryItem => !!i);
   const everyday = resolve(target.defaultPlaylist);
