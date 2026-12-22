@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../icons/Icon';
 import { HelpDialog } from '../dialogs/HelpDialog';
 import { OfflineAlertBanner } from '../OfflineAlertBanner';
@@ -35,6 +35,8 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
   // Self-contained — a static reference with no app data to show, so it doesn't need
   // to live in App.tsx's own dialog state alongside every data-driven dialog.
   const [showHelp, setShowHelp] = useState(false);
+  // Before the new tab's own effects, so one that scrolls to a particular row still can.
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
   return (
     <div className="app-shell">
