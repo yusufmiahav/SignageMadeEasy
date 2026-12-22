@@ -67,7 +67,7 @@ class HubClient {
 		// invalid string, so this is not just a style preference.
 		const rawCookies =
 			typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie')].filter(Boolean)
-		const sessionCookie = rawCookies.find((c) => c.startsWith('signage_session='))
+		const sessionCookie = rawCookies.find((c) => /^signage_session\w*=/.test(c))
 		if (!sessionCookie) {
 			throw new HubApiError('Logged in but the hub did not return a session cookie')
 		}

@@ -35,7 +35,7 @@ async function call(method, url, body, { auth = true, raw = false, headers = {} 
   else if (body !== undefined) { init.body = JSON.stringify(body); init.headers['content-type'] = 'application/json'; }
   const res = await fetch(BASE + url, init);
   const setCookie = res.headers.get('set-cookie');
-  if (setCookie && setCookie.startsWith('signage_session=')) cookie = setCookie.split(';')[0];
+  if (setCookie && /^signage_session\w*=/.test(setCookie)) cookie = setCookie.split(';')[0];
   if (raw) return res;
   const text = await res.text();
   let json; try { json = text ? JSON.parse(text) : undefined; } catch { json = text; }
