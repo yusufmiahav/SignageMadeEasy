@@ -225,6 +225,101 @@ browser* reached the hub through, which corrects the Pi's stored `hubUrl`.
 signage-player` — editing the file alone doesn't take effect until that
 restart, since it's cached in memory on load.)
 
+## Android / browser-only screens
+
+For IAdea signboards, Android boxes, smart TVs: anything that can open a web page but
+can't run `../pi-player/`. The screen opens `http://<hub>:4000/screen/<id>` and that page
+(`browser-player/`, served by `src/routes/browserPlayer.ts`) polls the hub itself.
+
+It shows images, videos (always muted — browsers won't start a video with sound until
+someone touches the screen) and the announcement ticker. PDF, NDI, clock and TfL items are
+skipped; if a playlist has nothing it can show, the screen says so. Restart, Identify,
+Preview, Update and Re-provision need software on the screen, so they're hidden for these
+and refused by the API.
+
+The page is written for **Chrome 68 over plain HTTP** — older than most examples you'll
+find, and without service workers or Cache Storage, which need HTTPS. `npm test` checks its
+syntax and known-missing APIs. It carries on without the hub, including after a reboot:
+
+| What | Where it's kept on the screen |
+| --- | --- |
+| The page itself | Ordinary HTTP cache (long-lived; the page renews it every 10 minutes and reloads itself when the hub has a newer version) |
+| What to show | `localStorage` |
+| Images and videos | IndexedDB, dropped a week after they were last needed |
+
+As on a Pi, turning **Safety hold** off makes a disconnected screen go blank instead.
+
+### Setting up an IAdea signboard
+
+Written for the XDS-1588-A. Don't reflash it.
+
+1. In the signboard's browser content setting, open `http://<nas-ip>:4000/screen/diag` and
+   write down the model, firmware, Android and Chromium versions. Every line that isn't
+   marked "not needed" should say PASS. Use the NAS's IP address, not a name.
+2. In the control app: **Add a screen → Android / browser screen**. Set "Hub address for
+   this screen" to the address the signboard can reach, name it, and copy the link. (Later:
+   Settings → Groups & Screens → the copy icon on that screen's row.)
+3. On the signboard: **Basic Settings → Set content**, enter the link, wait for it to check
+   the address, then press **Play**.
+4. **Advanced → Content → AppStart**: set the same link, so it comes back after a power cut.
+5. Turn **sleep mode** off (firmware 2.2.3 and later can sleep after 10 idle minutes).
+6. Turn off **clean web storage / web cache on session start** (2.3.0 and later).
+   Otherwise the board forgets its content on every reboot and needs the hub to be up.
+7. Check it: change its content (it should follow within about 10 seconds), power-cycle it,
+   stop the hub and power-cycle it again, then leave it running overnight.
+
+## Rooms (live-room signage from iVvy)
+
+Give a screen a room and it shows that room's **live playlist** while the room is booked,
+and its normal content the rest of the time. Works for Pi and browser screens alike.
+
+1. **Settings → Room bookings**: paste the iVvy feed address, Save, and check today's
+   bookings are listed. The address works like a password: it's stored in the hub's
+   database, never logged, never returned by the API and left out of backups. **Never commit
+   it — this repo is public.** Re-enter it after restoring onto a new hub.
+2. **Rooms**: choose each room's live playlist. The Church House rooms and which iVvy spaces
+   belong to them are already filled in the first time the hub starts (`src/roomSeed.ts`).
+3. **Settings → Groups & Screens**: pick a room for each screen.
+
+"Live" means *booked now*. The feed has no occupancy information, so a meeting that
+finishes early stays live until its booked end. Each room can go live early or stay live
+late by a set number of minutes. What wins, highest first:
+
+1. The screen's own blackout, then its own forced content
+2. Its group's blackout, then its group's forced content
+3. **Its room's live playlist** — only while live, and only if it has one
+4. A scheduled event
+5. The default playlist
+
+**Combined bookings.** iVvy has one space for, say, "Temple Room & Hospitality Suite"; every
+room ticked against that space goes live. Booking the whole Temple Room covers Temple Room 1
+and 2, but booking one half doesn't affect the other. Whole-building hires are ignored.
+
+**Matching.** Spaces match on iVvy's id. Until an id has been seen, they match on the exact
+name — ignoring case and curly versus straight apostrophes, never on part of a name. A space
+nobody has mapped is flagged on the Rooms screen and does nothing until it is.
+
+**If the feed stops working**, the hub keeps using the last bookings it got, even across its
+own restart, and rooms still go live and end on time. After 15 minutes the control app shows
+a warning. A valid feed with nothing in it is believed: nothing is booked. Bookings
+marked anything other than `Visible: Yes` are ignored.
+
+**Time zone.** Bookings are always read as Europe/London time, whatever the container uses.
+The hub's *other* schedules (events, announcements, plug on/off times) use the container's
+own zone, which is UTC unless `TZ` is set, so in summer they run an hour late by the wall
+clock. Setting `TZ=Europe/London` in `docker-compose.yml` fixes that — but would shift any schedule
+somebody has already moved by an hour to compensate, so check those first.
+
+## Tests
+
+```bash
+npm test
+```
+
+Covers feed parsing, live times (overlaps, midnight, summer time, early/late minutes), which
+content wins, backups, and the browser player's compatibility. The fixtures are made up;
+keep it that way.
+
 ## Video: resolution, format, and how the automatic capping works
 
 **Why this matters**: a Raspberry Pi 3B+ decodes video in hardware (the VideoCore IV

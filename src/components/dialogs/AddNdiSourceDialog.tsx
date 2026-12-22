@@ -11,7 +11,9 @@ interface AddNdiSourceDialogProps {
 }
 
 export function AddNdiSourceDialog({ app, onClose, editItem }: AddNdiSourceDialogProps) {
-  const { devices, addNdiSource, listNdiSources, setNdiSourceName: setNdiSourceNameOnItem } = app;
+  const { addNdiSource, listNdiSources, setNdiSourceName: setNdiSourceNameOnItem } = app;
+  // Only a screen running pi-player can look for NDI sources.
+  const devices = app.devices.filter((d) => d.kind === 'pi');
   const [name, setName] = useState(editItem?.name ?? '');
   const [ndiSourceName, setNdiSourceName] = useState(editItem?.ndiSourceName ?? '');
   const [scanDeviceId, setScanDeviceId] = useState(devices[0]?.id ?? '');

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from './icons/Icon';
 import { previewImageUrl } from './libraryItemMeta';
+import { DeviceIpTag, RoomTag } from './DeviceTags';
 import type { Device, LibraryItem } from '../api/types';
 
 // Bits 0-3 of vcgencmd's get_throttled bitmask are current-state (under-voltage,
@@ -181,12 +182,17 @@ export function DeviceCard({
       </div>
       {!editing && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => onFlash(device)}>
-            <Icon name="lightbulb" size={14} />
-          </button>
-          <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => onRestart(device)}>
-            <Icon name="restart" size={14} />
-          </button>
+          {/* Both are carried out by pi-player on the screen itself — a browser screen has none. */}
+          {device.kind === 'pi' && (
+            <>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => onFlash(device)}>
+                <Icon name="lightbulb" size={14} />
+              </button>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => onRestart(device)}>
+                <Icon name="restart" size={14} />
+              </button>
+            </>
+          )}
           <button type="button" className="btn btn-ghost btn-icon" aria-label="Rename" onClick={startEdit}>
             <Icon name="pencil" size={14} />
           </button>
@@ -204,16 +210,8 @@ export function DeviceCard({
         </div>
       )}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <a
-          className="tag tag-neutral"
-          style={{ textDecoration: 'none' }}
-          href={`http://${device.ip}:8088/network-setup.html`}
-          target="_blank"
-          rel="noreferrer"
-          title="Open this screen's own settings page (Wi-Fi, local content, performance)"
-        >
-          {device.ip}
-        </a>
+        <DeviceIpTag device={device} />
+        {device.roomStatus && <RoomTag status={device.roomStatus} />}
         {device.outputIndex === 2 && (
           <span className="tag tag-neutral" title="The second output of a dual-output unit — shares its IP with another screen's card">Output 2</span>
         )}

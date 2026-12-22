@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AppShell, type Tab } from './components/layout/AppShell';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
+import { RoomsScreen } from './screens/RoomsScreen';
+import { ScreenLinkDialog } from './components/dialogs/ScreenLinkDialog';
 import { ScheduleScreen } from './screens/ScheduleScreen';
 import { AnnouncementsScreen } from './screens/AnnouncementsScreen';
 import { SearchScreen } from './screens/SearchScreen';
@@ -78,6 +80,10 @@ type DialogState =
   | { type: 'updateDevice'; device: Device }
   /** Settings screen's "Tapo plug" button (zap icon) — see TapoPlugDialog.tsx. */
   | { type: 'tapoPlug'; device: Device }
+  /** Settings screen's "Show link" button on a browser-only screen — see ScreenLinkDialog.tsx. */
+  | { type: 'screenLink'; device: Device }
+  /** Rooms screen's live playlist picker. */
+  | { type: 'roomPlaylist'; roomId: string }
   /** Settings screen's "Update all"/"Advanced > Re-provision all"/"Advanced > Restart all" buttons — see UpdateResultsDialog.tsx. */
   | { type: 'updateResults'; results: UpdateResult[]; kind: 'update' | 'reprovision' | 'restart' }
   | null;
@@ -174,6 +180,9 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
           />
         )}
+        {tab === 'rooms' && (
+          <RoomsScreen app={app} onEditLivePlaylist={(roomId) => setDialog({ type: 'roomPlaylist', roomId })} onOpenSettings={() => setTab('settings')} />
+        )}
         {tab === 'announcements' && (
           <AnnouncementsScreen
             app={app}
@@ -205,6 +214,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onOpenDevicePreview={(device) => setDialog({ type: 'previewDevice', device })}
             onOpenDeviceUpdate={(device) => setDialog({ type: 'updateDevice', device })}
             onOpenTapoPlug={(device) => setDialog({ type: 'tapoPlug', device })}
+            onOpenScreenLink={(device) => setDialog({ type: 'screenLink', device })}
             onOpenUpdateResults={(results, kind) => setDialog({ type: 'updateResults', results, kind })}
           />
         )}
@@ -346,6 +356,24 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
       {dialog?.type === 'previewDevice' && <DevicePreviewDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'updateDevice' && <UpdateDeviceDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'tapoPlug' && <TapoPlugDialog app={app} device={dialog.device} onClose={closeDialog} />}
+      {dialog?.type === 'screenLink' && <ScreenLinkDialog app={app} device={dialog.device} onClose={closeDialog} />}
+      {dialog?.type === 'roomPlaylist' && (
+        <ForceContentDialog
+          app={app}
+          copy={{
+            title: 'Live playlist',
+            intro: `What this room's screens show while it's booked — in order, looping. When it isn't, they go back to their normal content.`,
+            clear: 'Clear — always show normal content',
+            heading: 'Live playlist',
+            empty: "Nothing chosen, so a booking won't change what's on screen. Pick from your library below.",
+          }}
+          scopeLabel=""
+          isGlobal={false}
+          currentIds={app.roomsData.rooms.find((room) => room.id === dialog.roomId)?.livePlaylist ?? []}
+          onConfirm={async (livePlaylist) => { await app.updateRoom(dialog.roomId, { livePlaylist }); }}
+          onClose={closeDialog}
+        />
+      )}
       {dialog?.type === 'updateResults' && <UpdateResultsDialog results={dialog.results} kind={dialog.kind} onClose={closeDialog} />}
 
       <Toast message={app.toast} />

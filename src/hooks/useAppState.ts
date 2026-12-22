@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type DevicePreview, type DiscoveredDevice } from '../api/client';
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, UpdateEvent } from '../api/types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomsData, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, UpdateEvent } from '../api/types';
 
 // One row of updateAllDevices' result breakdown — see UpdateResultsDialog.tsx.
 export interface UpdateResult {
@@ -14,6 +14,9 @@ export function useAppState() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [roomsData, setRoomsData] = useState<RoomsData>({
+    rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false },
+  });
   // Defaults true (see hub/src/store.ts's getSafetyHold) — matches this project's
   // original always-on behavior until the initial load below overwrites it with the
   // hub's real value.
@@ -60,6 +63,7 @@ export function useAppState() {
   const refreshGroups = useCallback(async () => setGroups(await api.listGroups()), []);
   const refreshFolders = useCallback(async () => setFolders(await api.listFolders()), []);
   const refreshLocations = useCallback(async () => setLocations(await api.listLocations()), []);
+  const refreshRooms = useCallback(async () => setRoomsData(await api.getRooms()), []);
   const refreshUpdateLog = useCallback(async () => setUpdateLog(await api.getUpdateLog()), []);
   const refreshActionLog = useCallback(async () => setActionLog(await api.getActionLog()), []);
 
@@ -165,11 +169,11 @@ export function useAppState() {
 
   useEffect(() => {
     (async () => {
-      await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices(), refreshSettings(), refreshFolders(), refreshLocations(), refreshUpdateLog(), refreshActionLog()]);
+      await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices(), refreshSettings(), refreshFolders(), refreshLocations(), refreshRooms(), refreshUpdateLog(), refreshActionLog()]);
       api.getHubVersion().then((r) => setHubVersion(r.hubVersion)).catch(() => setHubVersion(null));
       setLoaded(true);
     })();
-  }, [refreshLibrary, refreshGroups, refreshDevices, refreshSettings, refreshFolders, refreshLocations, refreshUpdateLog, refreshActionLog]);
+  }, [refreshLibrary, refreshGroups, refreshDevices, refreshSettings, refreshFolders, refreshLocations, refreshRooms, refreshUpdateLog, refreshActionLog]);
 
   // Device online/offline status (and group-level forced/scheduled announcement
   // state) can change on their own with nobody touching the control app - a screen
@@ -190,9 +194,10 @@ export function useAppState() {
       void refreshLibrary();
       void refreshFolders();
       void refreshLocations();
+      void refreshRooms();
     }, 4_000);
     return () => clearInterval(id);
-  }, [refreshDevices, refreshGroups, refreshLibrary, refreshFolders, refreshLocations]);
+  }, [refreshDevices, refreshGroups, refreshLibrary, refreshFolders, refreshLocations, refreshRooms]);
 
   // ---- Library ----
   const addImage = useCallback(async (file: File, onProgress?: (pct: number) => void) => {
@@ -564,6 +569,39 @@ export function useAppState() {
     await refreshDevices();
   }, [refreshDevices]);
 
+  const pairBrowserScreen = useCallback(async (input: { name: string; groupId: string | null; locationId?: string | null; hubUrl?: string }) => {
+    const result = await api.pairBrowserScreen(input);
+    await Promise.all([refreshDevices(), refreshGroups()]);
+    return result;
+  }, [refreshDevices, refreshGroups]);
+
+  const getScreenLink = useCallback((id: string) => api.getScreenLink(id), []);
+
+  // ---- Rooms ----
+  // Every change here goes through one helper: each can fail for the same ordinary
+  // reasons (hub unreachable, logged out), and each can change what a screen shows.
+  // Returns whether it worked, so a dialog knows whether to close.
+  const changeRooms = useCallback(async (change: () => Promise<unknown>, done?: string): Promise<boolean> => {
+    try {
+      await change();
+      if (done) showToast(done);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save that');
+      return false;
+    } finally {
+      await Promise.all([refreshRooms(), refreshDevices()]).catch(() => {});
+    }
+  }, [showToast, refreshRooms, refreshDevices]);
+
+  const setDeviceRoom = useCallback((id: string, roomId: string | null) => changeRooms(() => api.setDeviceRoom(id, roomId)), [changeRooms]);
+  const addRoom = useCallback((input: Pick<Room, 'name'> & Partial<Room>) => changeRooms(() => api.addRoom(input), `${input.name} added`), [changeRooms]);
+  const updateRoom = useCallback((id: string, changes: Partial<Omit<Room, 'id'>>) => changeRooms(() => api.updateRoom(id, changes)), [changeRooms]);
+  const deleteRoom = useCallback((id: string) => changeRooms(() => api.deleteRoom(id), 'Room deleted'), [changeRooms]);
+  const setIvvySpaceIgnored = useCallback((id: string, ignored: boolean) => changeRooms(() => api.setIvvySpaceIgnored(id, ignored)), [changeRooms]);
+  const setRoomFeedUrl = useCallback((url: string | null) => changeRooms(() => api.setRoomFeedUrl(url), url ? 'Booking feed saved' : 'Booking feed removed'), [changeRooms]);
+  const testRoomFeed = useCallback(() => api.testRoomFeed(), []);
+
   const setDeviceLocation = useCallback(async (id: string, locationId: string | null) => {
     await api.setDeviceLocation(id, locationId);
     await refreshDevices();
@@ -774,7 +812,7 @@ export function useAppState() {
   // nothing to do) rather than just a toast, so the caller can show exactly which
   // screens succeeded and which failed and why — see UpdateResultsDialog.tsx.
   const updateAllDevices = useCallback(async (): Promise<UpdateResult[] | null> => {
-    const targets = devices.filter((d) => d.status === 'online');
+    const targets = devices.filter((d) => d.status === 'online' && d.kind === 'pi');
     if (targets.length === 0) {
       showToast('No online screens to update.');
       return null;
@@ -800,7 +838,7 @@ export function useAppState() {
   // targeted screen reboots, which is far more disruptive to do by accident
   // across a whole fleet than the fast update path above.
   const reprovisionAllDevices = useCallback(async (): Promise<UpdateResult[] | null> => {
-    const targets = devices.filter((d) => d.status === 'online');
+    const targets = devices.filter((d) => d.status === 'online' && d.kind === 'pi');
     if (targets.length === 0) {
       showToast('No online screens to re-provision.');
       return null;
@@ -821,7 +859,7 @@ export function useAppState() {
   // logging of its own (a restart isn't an Update/Re-provision, just a reboot) so
   // this skips refreshUpdateLog unlike the two bulk actions above.
   const restartAllDevices = useCallback(async (): Promise<UpdateResult[] | null> => {
-    const targets = devices.filter((d) => d.status === 'online');
+    const targets = devices.filter((d) => d.status === 'online' && d.kind === 'pi');
     if (targets.length === 0) {
       showToast('No online screens to restart.');
       return null;
@@ -873,6 +911,7 @@ export function useAppState() {
     devices,
     folders,
     locations,
+    roomsData,
     hubVersion,
     updateLog,
     actionLog,
@@ -945,6 +984,15 @@ export function useAppState() {
     addAnnouncementSchedule,
     removeAnnouncementSchedule,
     pairDevice,
+    pairBrowserScreen,
+    getScreenLink,
+    setDeviceRoom,
+    addRoom,
+    updateRoom,
+    deleteRoom,
+    setIvvySpaceIgnored,
+    setRoomFeedUrl,
+    testRoomFeed,
     renameDevice,
     moveDevice,
     setDeviceLocation,

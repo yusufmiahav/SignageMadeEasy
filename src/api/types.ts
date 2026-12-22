@@ -237,6 +237,84 @@ export interface Device {
   tapoPlugIp: string | null;
   /** Recurring on/off windows for this screen's plug (see tapoPlugIp) — evaluated by the hub every minute, independently of content scheduling. Empty: no automatic schedule, the plug (if any) only ever changes via the manual "Power cycle" action. */
   powerSchedules: PowerSchedule[];
+  /** 'pi' (every screen paired before this existed): runs pi-player, with a local agent the hub can call. 'browser': an Android signboard/smart TV just showing /screen/<id> (hub/browser-player/) — no agent, so restart, identify, preview, update and re-provision don't apply. */
+  kind: 'pi' | 'browser';
+  /** The room this screen belongs to, or null. Independent of groupId/locationId. */
+  roomId: string | null;
+  /** Worked out fresh from the booking feed every time this device is read, never stored; null when roomId is null. */
+  roomStatus: RoomStatus | null;
+}
+
+/** Whether a room is booked right now, per the iVvy feed — see ivvyFeed.ts. Booked, not occupied: the feed can't tell the difference. */
+export interface RoomStatus {
+  roomName: string;
+  live: boolean;
+  /** The current session — the one finishing last, when several overlap. Null while not live. */
+  event: string | null;
+  company: string | null;
+  sessionName: string | null;
+  /** ms since epoch that the room stops being live, including its trailing minutes. Null while not live. */
+  liveUntil: number | null;
+  /** Mirrors Room.livePlaylist, so the control app can work out what a screen is showing from the device alone. */
+  livePlaylist: string[];
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  /** IvvySpace.id values — a booking of any one of them makes this room live. */
+  spaces: string[];
+  /** Library ids shown on this room's screens while it's live. Empty: being live changes nothing. */
+  livePlaylist: string[];
+  /** Go live this long before a session starts / stay live this long after it ends. */
+  leadMinutes: number;
+  trailMinutes: number;
+}
+
+/** A bookable space as iVvy names it. */
+export interface IvvySpace {
+  id: string;
+  /** iVvy's own id — null until the space first turns up in the feed. Once known it's what sessions are matched on, so a rename in iVvy changes nothing. */
+  spaceId: string | null;
+  name: string;
+  /** Never makes a room live and is never flagged as unmapped (whole-building hires). */
+  ignored: boolean;
+  lastSeenAt: number | null;
+}
+
+/** State of the booking feed itself. The full URL works like a password, so it's never included here. */
+export interface RoomFeedStatus {
+  configured: boolean;
+  maskedUrl: string | null;
+  lastSuccessAt: number | null;
+  lastError: string | null;
+  /** Configured, but nothing fetched for a while — rooms are running on the last known sessions. */
+  stale: boolean;
+}
+
+/** Everything the Rooms screen shows, in one response. */
+export interface RoomsData {
+  rooms: (Room & { status: RoomStatus })[];
+  spaces: IvvySpace[];
+  feed: RoomFeedStatus;
+}
+
+/** One of today's bookings, as listed by Settings' "Test" button. */
+export interface FeedTestSession {
+  space: string;
+  event: string;
+  company: string;
+  sessionName: string;
+  startTime: string;
+  endTime: string;
+  visible: boolean;
+  mapping: 'mapped' | 'unmapped' | 'ignored';
+}
+
+/** What to open on a browser-only screen, and the same address as a QR code. */
+export interface ScreenLink {
+  screenUrl: string;
+  qrDataUrl: string;
 }
 
 /** One entry in the Settings screen's update log — see SignageApiClient.getUpdateLog. */
@@ -308,4 +386,6 @@ export interface Backup {
   devices: Device[];
   folders?: Folder[];
   locations?: Location[];
+  rooms?: Room[];
+  ivvySpaces?: IvvySpace[];
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DeviceIpTag, RoomTag } from '../components/DeviceTags';
 import { Icon } from '../components/icons/Icon';
 import type { AppState } from '../hooks/useAppState';
 import type { Device } from '../api/types';
@@ -153,16 +154,8 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                       </span>
                     </span>
                   </button>
-                  <a
-                    className="tag tag-neutral"
-                    style={{ textDecoration: 'none', flexShrink: 0 }}
-                    href={`http://${device.ip}:8088/network-setup.html`}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Open this screen's own settings page (Wi-Fi, local content, performance)"
-                  >
-                    {device.ip}
-                  </a>
+                  <DeviceIpTag device={device} />
+                  {device.roomStatus && <RoomTag status={device.roomStatus} />}
                   {device.mac && <span className="tag tag-neutral" style={{ flexShrink: 0 }}>{device.mac}</span>}
                   <span className="tag tag-neutral" style={{ flexShrink: 0 }}>{device.status === 'online' ? 'Online' : 'Offline'}</span>
                   {/* A grouped screen's own forced content/blackout overrides its group's
@@ -207,15 +200,19 @@ export function SearchScreen({ app, onOpenDevicePreview, onForceContentForDevice
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
-                      <Icon name="lightbulb" size={14} />
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Preview" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
-                      <Icon name="eye" size={14} />
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => void restartDevice(device)}>
-                      <Icon name="restart" size={14} />
-                    </button>
+                    {device.kind === 'pi' && (
+                      <>
+                        <button type="button" className="btn btn-ghost btn-icon" aria-label="Identify" title="Blink this screen's display" onClick={() => void flashDevice(device)}>
+                          <Icon name="lightbulb" size={14} />
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-icon" aria-label="Preview" title="See what's currently on this screen" onClick={() => onOpenDevicePreview(device)}>
+                          <Icon name="eye" size={14} />
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-icon" aria-label="Restart" title="Reboot this screen" onClick={() => void restartDevice(device)}>
+                          <Icon name="restart" size={14} />
+                        </button>
+                      </>
+                    )}
                     <button type="button" className="btn btn-ghost btn-icon" aria-label="Open" title={device.groupId ? "Open this screen's group on Home" : 'Open this screen on Home'} onClick={() => onJumpToHome(jumpTarget)}>
                       <Icon name="chevronRight" size={14} />
                     </button>

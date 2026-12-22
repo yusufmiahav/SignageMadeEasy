@@ -4,12 +4,13 @@ import { HelpDialog } from '../dialogs/HelpDialog';
 import { OfflineAlertBanner } from '../OfflineAlertBanner';
 import type { Device } from '../../api/types';
 
-export type Tab = 'home' | 'library' | 'schedule' | 'announcements' | 'search' | 'settings';
+export type Tab = 'home' | 'library' | 'schedule' | 'rooms' | 'announcements' | 'search' | 'settings';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'library', label: 'Library', icon: 'image' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
+  { id: 'rooms', label: 'Rooms', icon: 'grid' },
   { id: 'announcements', label: 'Announcements', icon: 'messageCircle' },
   { id: 'search', label: 'Search', icon: 'search' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },

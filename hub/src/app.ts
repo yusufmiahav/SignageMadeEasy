@@ -15,6 +15,8 @@ import { authRouter } from './routes/auth.js';
 import { tflRouter } from './routes/tfl.js';
 import { foldersRouter } from './routes/folders.js';
 import { locationsRouter } from './routes/locations.js';
+import { roomsRouter } from './routes/rooms.js';
+import { browserPlayerRouter } from './routes/browserPlayer.js';
 import { requireAuth } from './auth.js';
 import { HUB_VERSION } from './version.js';
 
@@ -53,6 +55,7 @@ export function createApp() {
   app.use('/api/tfl', requireAuth, tflRouter);
   app.use('/api/folders', requireAuth, foldersRouter);
   app.use('/api/locations', requireAuth, locationsRouter);
+  app.use('/api/rooms', requireAuth, roomsRouter);
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
@@ -62,6 +65,10 @@ export function createApp() {
   // couldn't be read (see version.ts) — in that case the control app just shows
   // each screen's raw version with nothing to compare it to.
   app.get('/api/version', requireAuth, (_req, res) => res.json({ hubVersion: HUB_VERSION }));
+
+  // The page a browser-only screen opens. No login, like the Pi-facing routes above, and
+  // ahead of the control app's catch-all below, which would otherwise answer for it.
+  app.use('/screen', browserPlayerRouter);
 
   // Serve the control app's production build (apps/web `npm run build` output copied
   // in at Docker build time — see hub/Dockerfile) as the single deployed artifact.

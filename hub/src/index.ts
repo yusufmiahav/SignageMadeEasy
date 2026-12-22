@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { startPolling } from './tflStatus.js';
 import * as tflArrivals from './tflArrivals.js';
 import * as tapoSchedule from './tapoSchedule.js';
+import * as roomStatus from './roomStatus.js';
 import * as store from './store.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -30,3 +31,7 @@ tflArrivals.startPolling(() =>
 // No circular-import concern here (unlike tflArrivals above) — tapoSchedule.ts only
 // ever calls INTO store.ts, store.ts never needs to call back into it.
 tapoSchedule.startPolling();
+
+// Callbacks rather than a direct import, for the same circular-import reason as
+// tflArrivals above: store.ts already imports roomStatus.ts.
+roomStatus.startPolling({ getUrl: store.getIvvyFeedUrl, onFetched: store.recordSeenSpaces });

@@ -47,6 +47,12 @@ Full details (what the script installs, how the kiosk session works) are in
 → Scan network, Scan QR code, or Enter IP. The app also links to the setup guide
 above from Settings → "Setup".
 
+For an IAdea signboard, Android box or smart TV, choose **Android / browser screen** in the
+same dialog instead: it gives you a link (and QR code) to open on that screen, with nothing
+to install. See [`hub/README.md`](hub/README.md)'s "Android / browser-only screens" for what
+these can show and the signboard steps, and "Rooms" for showing a room's own content
+automatically while it's booked.
+
 ## Troubleshooting
 
 **Docker build fails on `COPY public ./public`.** Your checkout is missing the

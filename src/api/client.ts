@@ -1,4 +1,4 @@
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, ScheduleEvent, ScreenLink, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
 import { localStoreClient } from './localStore';
 import { httpClient } from './httpClient';
 
@@ -139,6 +139,24 @@ export interface SignageApiClient {
   reorderDevices(ids: string[]): Promise<void>;
   /** `groupId: null` unassigns it — a legitimate end state, not just an intermediate one. */
   moveDevice(id: string, groupId: string | null): Promise<void>;
+  /** Creates a browser-only screen (IAdea signboard, Android box, smart TV) and returns the address to open on it. Nothing is contacted — the screen shows up as online once it opens that page. */
+  pairBrowserScreen(input: { name: string; groupId: string | null; locationId?: string | null; hubUrl?: string }): Promise<{ device: Device } & ScreenLink>;
+  /** That same address again, for a browser-only screen that already exists. */
+  getScreenLink(id: string): Promise<ScreenLink>;
+  setDeviceRoom(id: string, roomId: string | null): Promise<void>;
+
+  // Rooms — live-room signage from the venue's iVvy booking feed (hub/src/roomStatus.ts)
+  getRooms(): Promise<RoomsData>;
+  addRoom(input: Pick<Room, 'name'> & Partial<Room>): Promise<Room>;
+  updateRoom(id: string, changes: Partial<Omit<Room, 'id'>>): Promise<void>;
+  /** Its screens just stop belonging to a room and carry on with their normal content. */
+  deleteRoom(id: string): Promise<void>;
+  setIvvySpaceIgnored(id: string, ignored: boolean): Promise<void>;
+  /** `null` turns the feed off. The hub never sends the address back, only a masked form. */
+  setRoomFeedUrl(url: string | null): Promise<RoomFeedStatus>;
+  /** Fetches the saved feed now and lists today's bookings. */
+  testRoomFeed(): Promise<FeedTestSession[]>;
+
   /** Files a standalone screen under a Location, or `null` to un-file it — meaningless while the screen belongs to a group (its Location comes from the group instead). */
   setDeviceLocation(id: string, locationId: string | null): Promise<void>;
   /**

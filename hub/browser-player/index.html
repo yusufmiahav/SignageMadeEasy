@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="player-build" content="__PLAYER_BUILD__">
+<title>SignageMadeEasy Player</title>
+<style>/*PLAYER_CSS*/</style>
+</head>
+<body>
+  <!-- No pairing screen: which screen this is comes from the page's own address. -->
+  <section id="connecting-screen" class="screen">
+    <div class="card">
+      <h1>SignageMadeEasy</h1>
+      <p id="connecting-lead" class="lead">Connecting to the hub&hellip;</p>
+      <p id="connecting-detail" class="detail"></p>
+    </div>
+  </section>
+
+  <section id="player-screen" class="screen" hidden>
+    <div id="stage"></div>
+    <div id="ticker" hidden><div id="ticker-text"></div></div>
+  </section>
+
+  <!--
+    Plain ES5 and in its own tag, so it still runs when the browser is too old to even
+    parse the player below: the screen then says so instead of "Connecting…" for ever.
+  -->
+  <script>
+    window.playerStarted = false;
+    setTimeout(function () {
+      if (window.playerStarted) return;
+      document.getElementById('connecting-lead').innerHTML = 'This screen&rsquo;s browser could not start the player.';
+      document.getElementById('connecting-detail').innerHTML = 'Open ' + location.protocol + '//' + location.host + '/screen/diag on this screen to see what it supports.';
+    }, 3000);
+  </script>
+  <script>/*PLAYER_JS*/</script>
+</body>
+</html>

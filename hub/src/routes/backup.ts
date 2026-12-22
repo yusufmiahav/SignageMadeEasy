@@ -8,7 +8,7 @@ backupRouter.get('/', (_req, res) => {
 });
 
 backupRouter.post('/restore', (req, res) => {
-  const { library, groups, devices, folders, locations } = req.body ?? {};
+  const { library, groups, devices, folders, locations, rooms, ivvySpaces } = req.body ?? {};
   if (!Array.isArray(library) || !Array.isArray(groups) || !Array.isArray(devices)) {
     return res.status(400).json({ error: 'Not a valid backup file — expected library, groups, and devices arrays' });
   }
@@ -20,8 +20,11 @@ backupRouter.post('/restore', (req, res) => {
   if (locations !== undefined && !Array.isArray(locations)) {
     return res.status(400).json({ error: 'locations must be an array if present' });
   }
+  if ((rooms !== undefined && !Array.isArray(rooms)) || (ivvySpaces !== undefined && !Array.isArray(ivvySpaces))) {
+    return res.status(400).json({ error: 'rooms and ivvySpaces must be arrays if present' });
+  }
   try {
-    store.restoreBackup({ library, groups, devices, folders, locations });
+    store.restoreBackup({ library, groups, devices, folders, locations, rooms, ivvySpaces });
     res.status(204).end();
   } catch (err) {
     res.status(400).json({ error: `Restore failed: ${err instanceof Error ? err.message : 'invalid backup data'}` });

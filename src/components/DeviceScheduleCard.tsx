@@ -45,8 +45,8 @@ export function DeviceScheduleCard({ app, device, library, onOpenAddContent, onO
   const active = activeContentIdsForDevice(device);
   const nowPlayingItem = active.ids.length > 0 ? libraryById.get(active.ids[0]) : undefined;
   const previewImage = nowPlayingItem && previewImageUrl(nowPlayingItem);
-  const todayLabel = active.kind === 'forced' ? 'FORCED' : active.kind === 'event' ? 'EVENT' : active.kind === 'blackout' ? 'BLACKOUT' : 'DEFAULT';
-  const todayTagClass = active.kind === 'forced' || active.kind === 'event' ? 'tag-accent' : 'tag-outline';
+  const todayLabel = active.kind === 'forced' ? 'FORCED' : active.kind === 'event' ? 'EVENT' : active.kind === 'blackout' ? 'BLACKOUT' : active.kind === 'room' ? 'ROOM LIVE' : 'DEFAULT';
+  const todayTagClass = active.kind === 'forced' || active.kind === 'event' || active.kind === 'room' ? 'tag-accent' : 'tag-outline';
 
   const dayInfo = itemsForDateForDevice(device, effectiveDate);
   const selectedDateLabel = new Date(`${effectiveDate}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });

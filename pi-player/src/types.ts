@@ -18,7 +18,7 @@ export interface PlayerItem {
 }
 
 export interface PlayerState {
-  kind: 'blackout' | 'forced' | 'event' | 'default';
+  kind: 'blackout' | 'forced' | 'room' | 'event' | 'default';
   label: string;
   items: PlayerItem[];
   announcement: { on: boolean; text: string | null };

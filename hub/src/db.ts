@@ -1,7 +1,9 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { SEED_ROOMS, SEED_SPACES } from './roomSeed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = process.env.SIGNAGE_DATA_DIR ?? path.resolve(__dirname, '../data');
@@ -475,6 +477,53 @@ db.exec(`
   );
 `);
 
-// No demo/seed data — a fresh hub starts with an empty library, no groups or
-// locations, and no paired devices. Everything shown in the control app comes from
-// real use.
+// Same reasoning, for hubs deployed before a screen could be a plain browser
+// (hub/browser-player/) instead of a Pi. 'pi' for every existing screen; 'browser' means
+// there's no local agent, so the hub must never try to call one (see
+// routes/devices.ts's refuseWithoutAgent).
+const deviceColsRooms = (db.prepare("PRAGMA table_info(devices)").all() as { name: string }[]).map((c) => c.name);
+if (!deviceColsRooms.includes('kind')) db.exec("ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'pi'");
+// The room this screen belongs to, or null for none. Separate from groupId/locationId:
+// a room only ever adds "show this playlist while the room is booked" on top of whatever
+// the screen would otherwise show. No FK, same as locationId — store.removeRoom clears it.
+if (!deviceColsRooms.includes('roomId')) db.exec('ALTER TABLE devices ADD COLUMN roomId TEXT');
+
+// Rooms, and the spaces iVvy's booking feed uses. Not one-to-one: one booked space can
+// cover several rooms (a combined suite), so each room lists the spaces that make it live.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ivvy_spaces (
+    id TEXT PRIMARY KEY,
+    spaceId TEXT,
+    name TEXT NOT NULL,
+    ignored INTEGER NOT NULL DEFAULT 0,
+    lastSeenAt INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    spaces TEXT NOT NULL DEFAULT '[]',
+    livePlaylist TEXT NOT NULL DEFAULT '[]',
+    leadMinutes INTEGER NOT NULL DEFAULT 0,
+    trailMinutes INTEGER NOT NULL DEFAULT 0,
+    sortOrder INTEGER NOT NULL DEFAULT 0
+  );
+`);
+
+// Once only, tracked by a flag rather than "the table is empty", so rooms someone has
+// deleted don't come back on the next restart.
+if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roomsSeeded'").get()) {
+  db.transaction(() => {
+    const idByName = new Map(SEED_SPACES.map((space) => [space.name, `sp_${randomUUID().slice(0, 8)}`]));
+    const insertSpace = db.prepare('INSERT INTO ivvy_spaces (id, spaceId, name, ignored) VALUES (?,?,?,?)');
+    for (const space of SEED_SPACES) insertSpace.run(idByName.get(space.name), space.spaceId, space.name, space.ignored ? 1 : 0);
+    const insertRoom = db.prepare('INSERT INTO rooms (id, name, spaces, sortOrder) VALUES (?,?,?,?)');
+    SEED_ROOMS.forEach((room, i) => {
+      insertRoom.run(`room_${randomUUID().slice(0, 8)}`, room.name, JSON.stringify(room.spaceNames.map((name) => idByName.get(name))), i);
+    });
+    db.prepare("INSERT INTO settings (key, value) VALUES ('roomsSeeded', '1')").run();
+  })();
+}
+
+// Apart from the venue's room and space names above there's no demo/seed data — a fresh
+// hub starts with an empty library, no groups or locations, and no paired devices.
+// Everything else shown in the control app comes from real use.

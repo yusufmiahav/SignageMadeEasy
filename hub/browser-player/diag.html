@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen diagnostics</title>
+<!--
+  Open http://<hub>:4000/screen/diag on a signboard before pairing it, to see what its
+  browser can do. Everything is in this one file and plain ES5: it has to work on the
+  browsers the player doesn't.
+-->
+<style>
+  body { margin: 0; padding: 28px 40px; background: #fff; color: #111; font: 26px/1.35 Roboto, Arial, sans-serif; }
+  h1 { font-size: 36px; margin: 0 0 14px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 5px 16px 5px 0; border-bottom: 1px solid #ccc; vertical-align: top; }
+  td:first-child { width: 34%; color: #444; }
+  .pass { color: #05692c; font-weight: bold; }
+  .fail { color: #b00020; font-weight: bold; }
+  .info { color: #555; }
+  #ua { font-size: 20px; word-break: break-all; }
+  video { position: absolute; width: 2px; height: 2px; right: 0; bottom: 0; }
+</style>
+</head>
+<body>
+<h1>Screen diagnostics</h1>
+<table id="results"></table>
+<script>
+(function () {
+  var table = document.getElementById('results');
+
+  function row(label) {
+    var tr = table.insertRow(-1);
+    tr.insertCell(0).appendChild(document.createTextNode(label));
+    var cell = tr.insertCell(1);
+    cell.appendChild(document.createTextNode('checking...'));
+    return function (text, className) {
+      cell.innerHTML = '';
+      cell.className = className || '';
+      cell.appendChild(document.createTextNode(text));
+      return cell;
+    };
+  }
+  // needed: the player relies on it. Otherwise a "no" is worth knowing but not a problem.
+  function result(set, ok, needed, detail) {
+    set((ok ? 'PASS' : needed ? 'FAIL' : 'No (not needed)') + (detail ? ' - ' + detail : ''), ok ? 'pass' : needed ? 'fail' : 'info');
+  }
+
+  var ua = navigator.userAgent;
+  function find(pattern) { var m = pattern.exec(ua); return m ? m[1] : 'not found'; }
+  row('Android version')(find(/Android ([\d.]+)/));
+  row('Chromium version')(find(/Chrom(?:e|ium)\/([\d.]+)/));
+  row('Model and build')(find(/Android [\d.]+; ([^);]+(?:; [^);]*Build[^);]*)?)/));
+  row('Screen size')(window.innerWidth + ' x ' + window.innerHeight + ', pixel ratio ' + (window.devicePixelRatio || 1));
+  row('Secure context')(window.isSecureContext ? 'Yes' : 'No (expected over http)');
+
+  var hub = row('Hub reachable (/api/health)');
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/health?t=' + new Date().getTime());
+    xhr.timeout = 8000;
+    xhr.onload = function () { result(hub, xhr.status === 200, true, 'HTTP ' + xhr.status); };
+    xhr.onerror = xhr.ontimeout = function () { result(hub, false, true, 'no answer'); };
+    xhr.send();
+  } catch (e) { result(hub, false, true, String(e)); }
+
+  result(row('fetch'), typeof window.fetch === 'function', true);
+  result(row('AbortController'), typeof window.AbortController === 'function', true);
+  var modern = true;
+  try { new Function('return (async () => { const a = [...[1]]; return a; })'); } catch (e) { modern = false; }
+  result(row('ES2017 JavaScript'), modern, true);
+
+  var store = row('IndexedDB (offline media)');
+  try {
+    var open = window.indexedDB.open('signage-diag', 1);
+    open.onupgradeneeded = function () { open.result.createObjectStore('t'); };
+    open.onerror = function () { result(store, false, true, String(open.error)); };
+    open.onsuccess = function () {
+      try {
+        var db = open.result;
+        var tx = db.transaction('t', 'readwrite');
+        tx.objectStore('t').put(new Blob(['ok']), 'k');
+        tx.oncomplete = function () { result(store, true, true, 'stored a file'); db.close(); };
+        tx.onerror = tx.onabort = function () { result(store, false, true, 'could not store a file'); };
+      } catch (e) { result(store, false, true, String(e)); }
+    };
+  } catch (e) { result(store, false, true, String(e)); }
+
+  var local = false;
+  try { localStorage.setItem('signage-diag', '1'); local = localStorage.getItem('signage-diag') === '1'; localStorage.removeItem('signage-diag'); } catch (e) { local = false; }
+  result(row('localStorage'), local, true);
+
+  var auto = row('Muted video plays by itself (H.264)');
+  var video = document.createElement('video');
+  var finished = false;
+  function videoResult(ok, detail) { if (!finished) { finished = true; result(auto, ok, true, detail); } }
+  video.muted = true;
+  video.setAttribute('muted', '');
+  video.setAttribute('playsinline', '');
+  video.ontimeupdate = function () { if (video.currentTime > 0.1) videoResult(true); };
+  video.onerror = function () { videoResult(false, 'could not decode the test video'); };
+  video.src = 'data:video/mp4;base64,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';
+  document.body.appendChild(video);
+  try {
+    var started = video.play();
+    if (started && started['catch']) started['catch'](function (e) { videoResult(false, e.name); });
+  } catch (e) { videoResult(false, String(e)); }
+  setTimeout(function () { videoResult(false, 'did not start within 8 seconds'); }, 8000);
+
+  result(row('AbortSignal.timeout'), !!(window.AbortSignal && AbortSignal.timeout), false);
+  result(row('Cache Storage'), 'caches' in window, false);
+  row('User agent')(ua).id = 'ua';
+})();
+</script>
+</body>
+</html>
