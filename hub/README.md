@@ -306,9 +306,8 @@ marked anything other than `Visible: Yes` are ignored.
 
 **Time zone.** Bookings are always read as Europe/London time, whatever the container uses.
 The hub's *other* schedules (events, announcements, plug on/off times) use the container's
-own zone, which is UTC unless `TZ` is set, so in summer they run an hour late by the wall
-clock. Setting `TZ=Europe/London` in `docker-compose.yml` fixes that — but would shift any schedule
-somebody has already moved by an hour to compensate, so check those first.
+own zone, which `docker-compose.yml` sets with `TZ=Europe/London`. Without that line they'd
+run on UTC, an hour late by the wall clock in summer.
 
 ## Tests
 
