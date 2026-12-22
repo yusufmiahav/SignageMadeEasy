@@ -977,3 +977,9 @@ button.calendar-cell.has-event { background: var(--color-accent-100); color: var
   .schedule-now .device-row-thumb { width: 104px; }
   .everyday-duration .input { min-height: 34px; font-size: 16px; }
 }
+
+/* — Rooms — */
+.tick-list { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 12px; }
+.tick-list legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.tick-list label { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 14px; cursor: pointer; }
+.tick-list p { margin: 0; font-size: 13px; grid-column: 1 / -1; }

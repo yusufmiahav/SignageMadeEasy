@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { DialogShell } from './DialogShell';
 import { Icon } from '../icons/Icon';
+import { ScreenLinkPanel } from '../ScreenLinkPanel';
+import type { ScreenLink } from '../../api/types';
 import { QrScanner } from '../QrScanner';
 import type { AppState } from '../../hooks/useAppState';
 
-type PairMode = 'scan' | 'qr' | 'manual';
+type PairMode = 'scan' | 'qr' | 'manual' | 'browser';
 
 const NO_GROUP = '__none__';
 const LAST_GROUP_KEY = 'signagemadeeasy.lastPairLocation';
@@ -49,7 +51,7 @@ interface PairDeviceDialogProps {
 }
 
 export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
-  const { groups, locations, addGroup, pairDevice, scanNetwork, showToast, savedHubNetworks } = app;
+  const { groups, locations, addGroup, pairDevice, pairBrowserScreen, scanNetwork, showToast, savedHubNetworks } = app;
   // Remembers whatever was picked last time (including "no group") rather than
   // always defaulting to the first group — a group shouldn't be forced on a screen
   // just because it's the first one in the list; "no group, assign later" is the
@@ -96,6 +98,10 @@ export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
   // decoded before the first pairFound() call's state update lands from firing
   // pairDevice() more than once for the same scan.
   const qrScanLockRef = useRef(false);
+
+  const [browserName, setBrowserName] = useState('');
+  const [creatingScreen, setCreatingScreen] = useState(false);
+  const [screenLink, setScreenLink] = useState<ScreenLink | null>(null);
 
   const isNewGroup = groupId === '__new__';
 
@@ -154,6 +160,18 @@ export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
     });
   };
 
+  const createBrowserScreen = async () => {
+    setCreatingScreen(true);
+    try {
+      const gid = await resolveGroupId();
+      setScreenLink(await pairBrowserScreen({ name: browserName, groupId: gid, locationId: locationId || null, hubUrl: hubUrl.trim() || undefined }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not add that screen');
+    } finally {
+      setCreatingScreen(false);
+    }
+  };
+
   const connectManual = async () => {
     if (!manualIp) return;
     setPairingIp(manualIp);
@@ -169,6 +187,16 @@ export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
       setPairingIp(null);
     }
   };
+
+  // Replaces the whole form: the screen exists now, so there's nothing left to choose.
+  if (screenLink) {
+    return (
+      <DialogShell title="Open this on the screen" onClose={onClose}>
+        <ScreenLinkPanel link={screenLink} showToast={showToast} />
+        <button type="button" className="btn btn-primary btn-block" onClick={onClose}>Done</button>
+      </DialogShell>
+    );
+  }
 
   return (
     <DialogShell title="Add a screen" onClose={onClose}>
@@ -251,6 +279,7 @@ export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
         <label className="seg-opt"><input type="radio" name="pairMode" checked={mode === 'scan'} onChange={() => changeMode('scan')} />Scan network</label>
         <label className="seg-opt"><input type="radio" name="pairMode" checked={mode === 'qr'} onChange={() => changeMode('qr')} />Scan QR code</label>
         <label className="seg-opt"><input type="radio" name="pairMode" checked={mode === 'manual'} onChange={() => changeMode('manual')} />Enter IP</label>
+        <label className="seg-opt"><input type="radio" name="pairMode" checked={mode === 'browser'} onChange={() => changeMode('browser')} />Android / browser screen</label>
       </div>
 
       {mode === 'scan' && !scanning && discovered.length === 0 && (
@@ -310,6 +339,22 @@ export function PairDeviceDialog({ app, onClose }: PairDeviceDialogProps) {
             This IP is shown on the display's screen right after it boots.
             {pairingIp === manualIp && pairingIp !== null && ' Trying to reach it now — this can take a few seconds if it\'s unreachable.'}
           </p>
+        </>
+      )}
+
+      {mode === 'browser' && (
+        <>
+          <p className="dialog-body" style={{ margin: 0 }}>
+            For an IAdea signboard, Android box or smart TV that opens a web page. Shows images, videos and
+            announcements — not PDFs, clocks, NDI or TfL boards. Videos play without sound.
+          </p>
+          <div className="field">
+            <label htmlFor="browser-name">Screen name</label>
+            <input className="input" id="browser-name" placeholder="e.g. Abbey Room door" value={browserName} onChange={(e) => setBrowserName(e.target.value)} />
+          </div>
+          <button type="button" className="btn btn-primary btn-block" disabled={creatingScreen} onClick={() => void createBrowserScreen()}>
+            {creatingScreen ? 'Adding…' : 'Add screen and get its link'}
+          </button>
         </>
       )}
     </DialogShell>

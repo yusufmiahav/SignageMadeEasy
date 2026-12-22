@@ -22,3 +22,4 @@ hub/data
 *.log
 .env
 .env.*
+hub/data-conference

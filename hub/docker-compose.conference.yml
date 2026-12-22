@@ -1,0 +1,30 @@
+# The conference office's own hub: separate screens, content, PIN and data from the main
+# one in docker-compose.yml, and safe to run beside it on the same NAS.
+# Run from the repo root:
+#   docker compose -f hub/docker-compose.conference.yml up -d --build
+# The project name matters: without it Compose would treat this and the main hub as one
+# project and replace one with the other.
+name: signage-conference
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: hub/Dockerfile
+    container_name: signage-conference-hub
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # See docker-compose.yml for why host networking is needed.
+    network_mode: host
+    environment:
+      - PORT=4200
+      - SIGNAGE_NAME=Conference Office Signage
+      - SIGNAGE_DATA_DIR=/app/data
+      - TZ=Europe/London
+      # Put SIGNAGE_PIN=your-pin in hub/.env next to this file. Use a different PIN from the main hub.
+      - SIGNAGE_PIN=${SIGNAGE_PIN:-Abc123}
+    volumes:
+      - ${CONFERENCE_DATA_DIR:-./data-conference}:/app/data

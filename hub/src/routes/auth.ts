@@ -6,6 +6,9 @@ import {
 
 export const authRouter = Router();
 
+// Shown in the control app's header and on its login page, to tell hubs apart.
+const HUB_NAME = process.env.SIGNAGE_NAME?.trim() || undefined;
+
 authRouter.post('/login', (req, res) => {
   const ip = req.ip ?? 'unknown';
   const lockedMs = loginLockedFor(ip);
@@ -33,5 +36,5 @@ authRouter.get('/status', (req, res) => {
   const authenticated = isAuthenticated(req);
   // defaultPin is only revealed to a logged-in session — it drives the control
   // app's "you're still using the default PIN" warning banner.
-  res.json(authenticated ? { authenticated, defaultPin: isDefaultPin() } : { authenticated });
+  res.json({ authenticated, name: HUB_NAME, ...(authenticated && { defaultPin: isDefaultPin() }) });
 });

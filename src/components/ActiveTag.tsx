@@ -5,6 +5,7 @@ export function ActiveTag({ active, hideDefault }: { active: ActiveContent; hide
   switch (active.kind) {
     case 'blackout': return <span className="tag tag-warning">Blackout</span>;
     case 'forced': return <span className="tag tag-accent">Override</span>;
+    case 'room': return <span className="tag tag-accent">{active.label}</span>;
     case 'event': return <span className="tag tag-accent">Event on now</span>;
     case 'default': return hideDefault ? null : <span className="tag tag-neutral">Every day</span>;
   }

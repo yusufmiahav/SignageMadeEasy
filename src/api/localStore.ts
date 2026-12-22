@@ -1,4 +1,4 @@
-import type { ActionEvent, AnnouncementSchedule, AppData, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
+import type { ActionEvent, AnnouncementSchedule, AppData, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, RoomsData, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
 import { libraryUsage } from './libraryUsage';
 import type { DevicePreview, DiscoveredDevice, SignageApiClient } from './client';
 
@@ -21,6 +21,17 @@ function formatDuration(seconds: number): string {
   return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
+// Rooms follow a booking feed that only a hub can poll, and a browser-only screen has
+// to load its page from one, so neither means anything in standalone mode.
+function needsHub(): never {
+  throw new Error('This needs a real hub — not available in standalone mode');
+}
+
+/** Fills in fields added since this device was saved or backed up. */
+function withRoomDefaults(device: Device): Device {
+  return { ...device, kind: device.kind ?? 'pi', roomId: null, roomStatus: null };
+}
+
 function emptyData(): AppData {
   return { library: [], groups: [], devices: [], folders: [], locations: [] };
 }
@@ -34,7 +45,7 @@ function load(): AppData {
     // existed has no such key — defaults to none, same as every other
     // field-added-later in this file.
     return {
-      library: parsed.library ?? [], groups: parsed.groups ?? [], devices: parsed.devices ?? [],
+      library: parsed.library ?? [], groups: parsed.groups ?? [], devices: (parsed.devices ?? []).map(withRoomDefaults),
       folders: parsed.folders ?? [], locations: parsed.locations ?? [],
     };
   } catch {
@@ -595,6 +606,9 @@ class LocalStoreClient implements SignageApiClient {
       dualOutputCapable: false,
       tapoPlugIp: null,
       powerSchedules: [],
+      kind: 'pi',
+      roomId: null,
+      roomStatus: null,
     };
     this.data.devices.push(device);
     this.persist();
@@ -863,7 +877,7 @@ class LocalStoreClient implements SignageApiClient {
     const groups = backup.groups.map((g) => ({ ...g, forcedPlaylist: g.forcedPlaylist ?? (g.forcedContentId ? [g.forcedContentId] : []) }));
     // Same fallback reasoning, for a backup taken before Tapo plugs existed.
     const devices = backup.devices.map((d) => ({
-      ...d, forcedPlaylist: d.forcedPlaylist ?? (d.forcedContentId ? [d.forcedContentId] : []),
+      ...withRoomDefaults(d), forcedPlaylist: d.forcedPlaylist ?? (d.forcedContentId ? [d.forcedContentId] : []),
       tapoPlugIp: d.tapoPlugIp ?? null, powerSchedules: d.powerSchedules ?? [],
     }));
     this.data = {
@@ -872,6 +886,20 @@ class LocalStoreClient implements SignageApiClient {
     };
     this.persist();
   }
+
+  // ---- Rooms / browser-only screens ----
+  async getRooms(): Promise<RoomsData> {
+    return { rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false } };
+  }
+  async pairBrowserScreen() { return needsHub(); }
+  async getScreenLink() { return needsHub(); }
+  async setDeviceRoom() { return needsHub(); }
+  async addRoom() { return needsHub(); }
+  async updateRoom() { return needsHub(); }
+  async deleteRoom() { return needsHub(); }
+  async setIvvySpaceIgnored() { return needsHub(); }
+  async setRoomFeedUrl() { return needsHub(); }
+  async testRoomFeed() { return needsHub(); }
 
   // ---- Settings ----
   async getSettings(): Promise<{

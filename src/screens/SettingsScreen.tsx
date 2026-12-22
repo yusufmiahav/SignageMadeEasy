@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RoomFeedSettings } from '../components/RoomFeedSettings';
 import { Icon } from '../components/icons/Icon';
 import { Menu } from '../components/Menu';
 import type { AppState, UpdateResult } from '../hooks/useAppState';
@@ -19,6 +20,8 @@ interface SettingsScreenProps {
   onOpenDevicePreview: (device: Device) => void;
   onOpenDeviceUpdate: (device: Device) => void;
   onOpenTapoPlug: (device: Device) => void;
+  /** Browser-only screens: the address/QR to open on the screen — see ScreenLinkDialog.tsx. */
+  onOpenScreenLink: (device: Device) => void;
   onOpenUpdateResults: (results: UpdateResult[], kind: 'update' | 'reprovision' | 'restart') => void;
 }
 
@@ -40,10 +43,11 @@ export function SettingsScreen({
   onOpenDevicePreview,
   onOpenDeviceUpdate,
   onOpenTapoPlug,
+  onOpenScreenLink,
   onOpenUpdateResults,
 }: SettingsScreenProps) {
   const {
-    groups, devices, locations, renameGroup, deleteGroup, setGroupLocation, renameDevice, removeDevice, setDeviceLocation, setDeviceIp,
+    groups, devices, locations, renameGroup, deleteGroup, setGroupLocation, renameDevice, removeDevice, setDeviceLocation, setDeviceIp, setDeviceRoom, roomsData,
     reorderDevices, moveDevice, addGroup, addLocation, renameLocation, deleteLocation, reorderLocations, showToast, exportBackup, importBackup,
     safetyHold, setSafetyHold, offlineAlertMinutes, setOfflineAlertMinutes, setDeviceOfflineAlertsMuted, flashDevice, restartDevice, savedHubNetworks, setSavedHubNetworks, updateAllDevices, reprovisionAllDevices, restartAllDevices, updateHub, hubVersion, updateLog, actionLog,
     tapoEmail, tapoConfigured, setTapoAccount, clearTapoAccount, scanTapoDevices,
@@ -249,7 +253,7 @@ export function SettingsScreen({
         // setDeviceIp comment: that's also how a stale hubUrl on the Pi gets
         // force-corrected, since the IP it's stored under may not have
         // changed at all.
-        if (device && trimmedIp) void setDeviceIp(device, trimmedIp);
+        if (device?.kind === 'pi' && trimmedIp) void setDeviceIp(device, trimmedIp);
       }
     }
     setEditing(null);
@@ -303,14 +307,16 @@ export function SettingsScreen({
                 Saving the SAME IP still re-pushes it, which is also how a stale
                 hubUrl on the Pi gets force-corrected. See api/client.ts's
                 setDeviceIp comment for the full story. */}
-            <input
-              className="input"
-              placeholder="IP address"
-              value={editingIp}
-              onChange={(e) => setEditingIp(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && save()}
-              style={{ fontSize: 11 }}
-            />
+            {device.kind === 'pi' && (
+              <input
+                className="input"
+                placeholder="IP address"
+                value={editingIp}
+                onChange={(e) => setEditingIp(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && save()}
+                style={{ fontSize: 11 }}
+              />
+            )}
           </div>
         ) : (
           // A fixed flex-basis (rather than plain flex: 1) so a narrow row wraps this
@@ -364,6 +370,21 @@ export function SettingsScreen({
             ))}
           </select>
         )}
+        {!selectMode && !isEditing && roomsData.rooms.length > 0 && (
+          <select
+            className="input"
+            style={{ width: 'auto', maxWidth: 170, fontSize: 11, padding: '2px 4px' }}
+            value={device.roomId ?? ''}
+            onChange={(e) => void setDeviceRoom(device.id, e.target.value || null)}
+            aria-label={`Room for ${device.name}`}
+            title="Shows this room's live playlist while the room is booked"
+          >
+            <option value="">No room</option>
+            {roomsData.rooms.map((room) => (
+              <option key={room.id} value={room.id}>{room.name}</option>
+            ))}
+          </select>
+        )}
         {selectMode ? null : isEditing ? (
           <button type="button" className="btn btn-secondary btn-icon" aria-label="Save" onClick={save}>
             <Icon name="check" size={13} />
@@ -402,13 +423,14 @@ export function SettingsScreen({
               label={`More actions for ${device.name}`}
               compact
               entries={[
-                { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => void flashDevice(device) },
-                { label: 'Preview what\'s on screen', icon: 'eye', onSelect: () => onOpenDevicePreview(device) },
-                { label: 'Rename or change IP', icon: 'pencil', onSelect: () => startEdit(device.id, device.name, 'device', device.ip) },
+                device.kind === 'browser' && { label: 'Show its link…', icon: 'copy', onSelect: () => onOpenScreenLink(device) },
+                device.kind === 'pi' && { label: 'Identify (blink screen)', icon: 'lightbulb', onSelect: () => void flashDevice(device) },
+                device.kind === 'pi' && { label: 'Preview what\'s on screen', icon: 'eye', onSelect: () => onOpenDevicePreview(device) },
+                { label: device.kind === 'pi' ? 'Rename or change IP' : 'Rename', icon: 'pencil', onSelect: () => startEdit(device.id, device.name, 'device', device.ip) },
                 { label: 'Smart plug…', icon: 'zap', hint: 'Attached Tapo smart plug: IP, power cycle, schedule', onSelect: () => onOpenTapoPlug(device) },
                 'divider',
-                { label: 'Update or re-provision…', icon: 'download', onSelect: () => onOpenDeviceUpdate(device) },
-                { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevice(device) },
+                device.kind === 'pi' && { label: 'Update or re-provision…', icon: 'download', onSelect: () => onOpenDeviceUpdate(device) },
+                device.kind === 'pi' && { label: 'Restart…', icon: 'restart', onSelect: () => void restartDevice(device) },
                 { label: 'Remove screen…', icon: 'trash', danger: true, onSelect: () => void removeDevice(device.id) },
               ]}
             />
@@ -628,6 +650,8 @@ export function SettingsScreen({
           </div>
         )}
       </div>
+
+      <RoomFeedSettings app={app} />
 
       <div className="card" style={{ gap: 8 }}>
         <div className="card-kicker">Locations</div>

@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { db } from './db.js';
 import * as tflStatus from './tflStatus.js';
 import * as tflArrivals from './tflArrivals.js';
-import type { ActionEvent, AnnouncementSchedule, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PlayerState, PowerSchedule, ScheduleEvent, TflStationConfig, UpdateEvent } from './types.js';
+import * as roomStatus from './roomStatus.js';
+import { liveSessions, spaceForSession, type IvvySession } from './ivvyFeed.js';
+import type { ActionEvent, AnnouncementSchedule, Device, DeviceStatus, Folder, Group, IvvySpace, LibraryItem, Location, PlayerState, PowerSchedule, Room, RoomFeedStatus, RoomStatus, ScheduleEvent, TflStationConfig, UpdateEvent } from './types.js';
 
 // The Pi heartbeats every 5s (pi-player/src/poller.ts's POLL_INTERVAL_MS) — this
 // window needs to be a few multiples of that so one dropped heartbeat (WiFi jitter)
@@ -154,6 +156,7 @@ export function libraryUsage(): Record<string, string[]> {
     (JSON.parse(e.libIds) as string[]).forEach((id) => add(id, `${owner} schedule: ${e.name}`));
   }
   const annSchedules = db.prepare('SELECT groupId, announcementId FROM announcement_schedules').all() as { groupId: string; announcementId: string }[];
+  for (const room of listRooms()) room.livePlaylist.forEach((id) => add(id, `${room.name} (room)`));
   for (const a of annSchedules) add(a.announcementId, `${groupName.get(a.groupId) ?? 'Group'} announcement schedule`);
   return usage;
 }
@@ -204,6 +207,7 @@ export function removeLibraryItem(id: string): void {
       updateDeviceForcedPlaylist.run(JSON.stringify(next), next[0] ?? null, d.id);
     }
   }
+  dropFromLivePlaylists((libId) => libId === id);
   db.prepare('DELETE FROM library WHERE id = ?').run(id);
 }
 
@@ -351,6 +355,111 @@ export const removeLocation = db.transaction((id: string): void => {
   db.prepare('UPDATE devices SET locationId = NULL WHERE locationId = ?').run(id);
   db.prepare('DELETE FROM locations WHERE id = ?').run(id);
 });
+
+// ---- Rooms (iVvy live-room signage — see roomStatus.ts) ----
+
+interface RoomRow { id: string; name: string; spaces: string; livePlaylist: string; leadMinutes: number; trailMinutes: number }
+const ROOM_COLUMNS = 'id, name, spaces, livePlaylist, leadMinutes, trailMinutes';
+
+function rowToRoom(r: RoomRow): Room {
+  return { ...r, spaces: JSON.parse(r.spaces), livePlaylist: JSON.parse(r.livePlaylist) };
+}
+
+export function listRooms(): Room[] {
+  return (db.prepare(`SELECT ${ROOM_COLUMNS} FROM rooms ORDER BY sortOrder ASC, rowid ASC`).all() as RoomRow[]).map(rowToRoom);
+}
+
+export function getRoom(id: string): Room | null {
+  const row = db.prepare(`SELECT ${ROOM_COLUMNS} FROM rooms WHERE id = ?`).get(id) as RoomRow | undefined;
+  return row ? rowToRoom(row) : null;
+}
+
+export function addRoom(input: Omit<Room, 'id'>): Room {
+  const id = uid('room');
+  const nextOrder = (db.prepare('SELECT COALESCE(MAX(sortOrder), -1) + 1 as n FROM rooms').get() as { n: number }).n;
+  db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, sortOrder) VALUES (?,?,?,?,?,?,?)')
+    .run(id, input.name, JSON.stringify(input.spaces), JSON.stringify(input.livePlaylist), input.leadMinutes, input.trailMinutes, nextOrder);
+  return { id, ...input };
+}
+
+export function updateRoom(id: string, changes: Partial<Omit<Room, 'id'>>): Room | null {
+  const room = getRoom(id);
+  if (!room) return null;
+  const next = { ...room, ...changes };
+  db.prepare('UPDATE rooms SET name = ?, spaces = ?, livePlaylist = ?, leadMinutes = ?, trailMinutes = ? WHERE id = ?')
+    .run(next.name, JSON.stringify(next.spaces), JSON.stringify(next.livePlaylist), next.leadMinutes, next.trailMinutes, id);
+  return next;
+}
+
+/** Its screens simply stop belonging to a room and carry on with their normal content — same reasoning as removeLocation. */
+export const removeRoom = db.transaction((id: string): void => {
+  db.prepare('UPDATE devices SET roomId = NULL WHERE roomId = ?').run(id);
+  db.prepare('DELETE FROM rooms WHERE id = ?').run(id);
+});
+
+function dropFromLivePlaylists(shouldDrop: (libId: string) => boolean): void {
+  for (const room of listRooms()) {
+    const kept = room.livePlaylist.filter((libId) => !shouldDrop(libId));
+    if (kept.length !== room.livePlaylist.length) updateRoom(room.id, { livePlaylist: kept });
+  }
+}
+
+interface IvvySpaceRow { id: string; spaceId: string | null; name: string; ignored: number; lastSeenAt: number | null }
+
+export function listIvvySpaces(): IvvySpace[] {
+  const rows = db.prepare('SELECT id, spaceId, name, ignored, lastSeenAt FROM ivvy_spaces ORDER BY rowid ASC').all() as IvvySpaceRow[];
+  return rows.map((r) => ({ ...r, ignored: !!r.ignored }));
+}
+
+export function setIvvySpaceIgnored(id: string, ignored: boolean): void {
+  db.prepare('UPDATE ivvy_spaces SET ignored = ? WHERE id = ?').run(ignored ? 1 : 0, id);
+}
+
+/**
+ * Called with every successful fetch: learns iVvy's id for a space the first time it
+ * appears, and records one nobody has mapped yet as a new row. That row belongs to no
+ * room, so it has no effect until someone ticks it — the Rooms screen flags it.
+ */
+export const recordSeenSpaces = db.transaction((sessions: IvvySession[], now: number = Date.now()): void => {
+  const spaces = listIvvySpaces();
+  for (const session of sessions) {
+    if (!session.space && !session.spaceId) continue;
+    const known = spaceForSession(session, spaces);
+    if (known) {
+      known.spaceId ??= session.spaceId || null;
+      db.prepare('UPDATE ivvy_spaces SET spaceId = ?, lastSeenAt = ? WHERE id = ?').run(known.spaceId, now, known.id);
+    } else {
+      const space: IvvySpace = { id: uid('sp'), spaceId: session.spaceId || null, name: session.space || `Space ${session.spaceId}`, ignored: false, lastSeenAt: now };
+      db.prepare('INSERT INTO ivvy_spaces (id, spaceId, name, ignored, lastSeenAt) VALUES (?,?,?,0,?)').run(space.id, space.spaceId, space.name, now);
+      spaces.push(space);
+    }
+  }
+});
+
+export function roomStatusFor(room: Room, spaces: IvvySpace[] = listIvvySpaces(), now: number = Date.now()): RoomStatus {
+  const live = liveSessions(room, roomStatus.getSessions(), spaces, now);
+  const last = live.reduce<IvvySession | null>((latest, s) => (!latest || s.endMs > latest.endMs ? s : latest), null);
+  return {
+    roomName: room.name, live: !!last, livePlaylist: room.livePlaylist,
+    event: last?.event || null, company: last?.company || null, sessionName: last?.sessionName || null,
+    liveUntil: last ? last.endMs + room.trailMinutes * 60_000 : null,
+  };
+}
+
+/** The whole URL is what grants access to the feed, so it's stored with the same trust as the Tapo password below and only ever leaves the hub as RoomFeedStatus.maskedUrl. */
+export function getIvvyFeedUrl(): string | null {
+  return getSetting('ivvyFeedUrl');
+}
+
+export function setIvvyFeedUrl(url: string | null): void {
+  if (url) setSetting('ivvyFeedUrl', url);
+  else db.prepare("DELETE FROM settings WHERE key = 'ivvyFeedUrl'").run();
+}
+
+export function getRoomFeedStatus(): RoomFeedStatus {
+  const url = getIvvyFeedUrl();
+  return { configured: !!url, maskedUrl: url ? roomStatus.maskUrl(url) : null, ...roomStatus.getHealth(!!url) };
+}
 
 // ---- Groups ----
 
@@ -580,10 +689,10 @@ interface DeviceRow {
   forcedPlaylist: string | null; forcedContentId: string | null; blackout: number; defaultPlaylist: string; usbOverrideActive: number;
   playerStartedAt: number | null; version: string | null; offlineAlertsMuted: number;
   outputIndex: 1 | 2; dualOutputCapable: number;
-  tapoPlugIp: string | null;
+  tapoPlugIp: string | null; kind: Device['kind']; roomId: string | null;
 }
 
-const DEVICE_COLUMNS = 'id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, tempC, throttled, uptimeSec, baseUptimeSec, diskFreeMb, diskTotalMb, forcedPlaylist, forcedContentId, blackout, defaultPlaylist, usbOverrideActive, playerStartedAt, version, offlineAlertsMuted, outputIndex, dualOutputCapable, tapoPlugIp';
+const DEVICE_COLUMNS = 'id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, tempC, throttled, uptimeSec, baseUptimeSec, diskFreeMb, diskTotalMb, forcedPlaylist, forcedContentId, blackout, defaultPlaylist, usbOverrideActive, playerStartedAt, version, offlineAlertsMuted, outputIndex, dualOutputCapable, tapoPlugIp, kind, roomId';
 
 function statusFor(lastSeenAt: number | null): DeviceStatus {
   return lastSeenAt != null && Date.now() - lastSeenAt < ONLINE_WINDOW_MS ? 'online' : 'offline';
@@ -678,6 +787,7 @@ export function listActionEvents(limit = 200): ActionEvent[] {
 
 function rowToDevice(r: DeviceRow): Device {
   const forcedPlaylist = parseForcedPlaylist(r);
+  const room = r.roomId ? getRoom(r.roomId) : null;
   return {
     id: r.id, name: r.name, ip: r.ip, mac: r.mac, groupId: r.groupId, locationId: r.locationId,
     announcementId: r.announcementId, announcementOn: !!r.announcementOn, videoQuality: r.videoQuality,
@@ -689,6 +799,7 @@ function rowToDevice(r: DeviceRow): Device {
     offlineAlertsMuted: !!r.offlineAlertsMuted,
     outputIndex: r.outputIndex, dualOutputCapable: !!r.dualOutputCapable,
     tapoPlugIp: r.tapoPlugIp, powerSchedules: powerSchedulesForDevice(r.id),
+    kind: r.kind, roomId: r.roomId, roomStatus: room && roomStatusFor(room),
   };
 }
 
@@ -746,24 +857,26 @@ export function getDevice(id: string): Device | null {
   return row ? rowToDevice(row) : null;
 }
 
-export function pairDevice(input: { name: string; ip: string; mac?: string | null; groupId: string | null; locationId?: string | null; status?: DeviceStatus; outputIndex?: 1 | 2 }): Device {
+export function pairDevice(input: { name: string; ip: string; mac?: string | null; groupId: string | null; locationId?: string | null; status?: DeviceStatus; outputIndex?: 1 | 2; kind?: Device['kind'] }): Device {
   const id = uid('d');
   const lastSeenAt = input.status === 'offline' ? null : Date.now();
   const mac = input.mac ?? null;
   const locationId = input.locationId ?? null;
   const outputIndex = input.outputIndex ?? 1;
+  const kind = input.kind ?? 'pi';
   // Scoped to this device's own group (or the standalone/no-group bucket, via IS —
   // SQLite's null-safe equality — for a null groupId) since sortOrder is only ever
   // compared within that scope; MAX ignores other groups' devices entirely, so a
   // new screen always lands last in ITS list, not last globally.
   const nextOrder = (db.prepare('SELECT COALESCE(MAX(sortOrder), -1) + 1 as n FROM devices WHERE groupId IS ?').get(input.groupId) as { n: number }).n;
-  db.prepare('INSERT INTO devices (id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, sortOrder, outputIndex) VALUES (?,?,?,?,?,?,?,0,?,?,?,?)').run(id, input.name, input.ip, mac, input.groupId, locationId, null, 'auto', lastSeenAt, nextOrder, outputIndex);
+  db.prepare('INSERT INTO devices (id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, sortOrder, outputIndex, kind) VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?)').run(id, input.name, input.ip, mac, input.groupId, locationId, null, 'auto', lastSeenAt, nextOrder, outputIndex, kind);
   return {
     id, name: input.name, ip: input.ip, mac, groupId: input.groupId, locationId, announcementId: null, announcementOn: false,
     videoQuality: 'auto', status: statusFor(lastSeenAt), forcedPlaylist: [], forcedContentId: null, blackout: false,
     defaultPlaylist: [], events: [], offlineAlertsMuted: false,
     outputIndex, dualOutputCapable: false,
     tapoPlugIp: null, powerSchedules: [],
+    kind, roomId: null, roomStatus: null,
   };
 }
 
@@ -909,6 +1022,10 @@ export function moveDevice(id: string, groupId: string | null): void {
 /** Files a standalone screen under a Location, or `null` to un-file it — purely organizational, meaningless while the screen is in a group (its Location comes from the group instead). */
 export function setDeviceLocation(id: string, locationId: string | null): void {
   db.prepare('UPDATE devices SET locationId = ? WHERE id = ?').run(locationId, id);
+}
+
+export function setDeviceRoom(id: string, roomId: string | null): void {
+  db.prepare('UPDATE devices SET roomId = ? WHERE id = ?').run(roomId, id);
 }
 
 export function removeDevice(id: string): void {
@@ -1134,11 +1251,23 @@ export function shouldPlugBeOnNow(schedules: PowerSchedule[], now: Date = new Da
   });
 }
 
-export function activeContentIds(group: Group, now: Date = new Date()): { ids: string[]; kind: 'blackout' | 'forced' | 'event' | 'default'; label: string } {
+type ActiveContent = { ids: string[]; kind: PlayerState['kind']; label: string };
+
+// A booked room's own playlist sits between forced content and everything scheduled:
+// blackout and forced are someone deciding right now, so they still win. Null (no room,
+// not booked, or nothing chosen for it) means carry on exactly as if rooms didn't exist.
+function liveRoomContent(device: Device): ActiveContent | null {
+  const room = device.roomStatus;
+  if (!room?.live || room.livePlaylist.length === 0) return null;
+  return { ids: room.livePlaylist, kind: 'room', label: `${room.roomName} live` };
+}
+
+export function activeContentIds(group: Group, now: Date = new Date(), room: ActiveContent | null = null): ActiveContent {
   // Highest priority, above even forced content — an emergency override meant to
   // win regardless of anything else configured for this group.
   if (group.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (group.forcedPlaylist.length > 0) return { ids: group.forcedPlaylist, kind: 'forced', label: 'Forced' };
+  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = group.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -1170,9 +1299,11 @@ export function activeAnnouncementId(group: Group, now: Date = new Date()): stri
 // equivalents of a group's controls, see Device.forcedPlaylist's comment in
 // types.ts), then its own events/defaultPlaylist, same priority order and
 // time-window matching as activeContentIds above.
-function activeContentIdsForDevice(device: Device, now: Date = new Date()): { ids: string[]; kind: 'blackout' | 'forced' | 'event' | 'default'; label: string } {
+function activeContentIdsForDevice(device: Device, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
+  const room = liveRoomContent(device);
+  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = device.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -1189,10 +1320,10 @@ function activeContentIdsForDevice(device: Device, now: Date = new Date()): { id
 // every existing grouped device's state (empty forcedPlaylist, blackout false) —
 // this is purely additive, not a behavior change for a device that's never set an
 // override of its own.
-function activeContentIdsForGroupedDevice(device: Device, group: Group, now: Date = new Date()): { ids: string[]; kind: 'blackout' | 'forced' | 'event' | 'default'; label: string } {
+function activeContentIdsForGroupedDevice(device: Device, group: Group, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  return activeContentIds(group, now);
+  return activeContentIds(group, now, liveRoomContent(device));
 }
 
 export function getPlayerState(deviceId: string): PlayerState | null {
@@ -1269,18 +1400,23 @@ export interface Backup {
   devices: Device[];
   folders: Folder[];
   locations: Location[];
+  rooms: Room[];
+  ivvySpaces: IvvySpace[];
 }
 
-/** Full snapshot of everything the control app manages — content metadata, groups/playlists/schedules, Locations, paired screens (name, IP, MAC, settings), and the Library screen's folder tree. Uploaded media files themselves aren't included (they're not JSON-portable); back up hub/data/uploads separately if you need those too. */
+/** Full snapshot of everything the control app manages — content metadata, groups/playlists/schedules, Locations, paired screens (name, IP, MAC, settings), and the Library screen's folder tree. Uploaded media files themselves aren't included (they're not JSON-portable); back up hub/data/uploads separately if you need those too. The booking feed's URL is left out on purpose: it works like a password, and backup files get passed around. */
 export function exportBackup(): Backup {
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
     library: listLibrary(),
     groups: listGroups(),
-    devices: listDevices(),
+    // roomStatus is live booking data (client names included), not configuration.
+    devices: listDevices().map((device) => ({ ...device, roomStatus: null })),
     folders: listFolders(),
     locations: listLocations(),
+    rooms: listRooms(),
+    ivvySpaces: listIvvySpaces(),
   };
 }
 
@@ -1294,7 +1430,7 @@ export function exportBackup(): Backup {
  * (lastSeenAt cleared) until each Pi's own poller heartbeats again, rather than
  * presenting stale liveness state as current.
  */
-export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'groups' | 'devices'> & { folders?: Folder[]; locations?: Location[] }): void => {
+export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'groups' | 'devices'> & { folders?: Folder[]; locations?: Location[]; rooms?: Room[]; ivvySpaces?: IvvySpace[] }): void => {
   db.prepare('DELETE FROM events').run();
   db.prepare('DELETE FROM announcement_schedules').run();
   db.prepare('DELETE FROM power_schedules').run();
@@ -1342,6 +1478,23 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
     });
   });
 
+  // A backup taken before rooms existed has neither array: keep the rooms already here
+  // (at worst the ones seeded in db.ts) rather than wiping them, minus any playlist
+  // entry that the library restored above no longer has.
+  if (backup.rooms && backup.ivvySpaces) {
+    db.prepare('DELETE FROM rooms').run();
+    db.prepare('DELETE FROM ivvy_spaces').run();
+    const insertSpace = db.prepare('INSERT INTO ivvy_spaces (id, spaceId, name, ignored, lastSeenAt) VALUES (?,?,?,?,?)');
+    for (const space of backup.ivvySpaces) insertSpace.run(space.id, space.spaceId ?? null, space.name, space.ignored ? 1 : 0, space.lastSeenAt ?? null);
+    const insertRoom = db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, sortOrder) VALUES (?,?,?,?,?,?,?)');
+    backup.rooms.forEach((room, i) => {
+      insertRoom.run(room.id, room.name, JSON.stringify(room.spaces ?? []), JSON.stringify(room.livePlaylist ?? []), room.leadMinutes ?? 0, room.trailMinutes ?? 0, i);
+    });
+  }
+  const restoredLibIds = new Set(backup.library.map((item) => item.id));
+  dropFromLivePlaylists((libId) => !restoredLibIds.has(libId));
+  const roomIds = new Set(listRooms().map((room) => room.id));
+
   const insertGroup = db.prepare(
     'INSERT INTO groups_ (id, name, locationId, defaultPlaylist, forcedPlaylist, forcedContentId, forcedAnnouncementId, sortOrder, blackout) VALUES (@id,@name,@locationId,@defaultPlaylist,@forcedPlaylist,@forcedContentId,@forcedAnnouncementId,@sortOrder,@blackout)',
   );
@@ -1377,8 +1530,8 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
   });
 
   const insertDevice = db.prepare(
-    'INSERT INTO devices (id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, forcedPlaylist, forcedContentId, blackout, defaultPlaylist, baseUptimeSec, sortOrder, offlineAlertsMuted, outputIndex, tapoPlugIp) ' +
-    'VALUES (@id,@name,@ip,@mac,@groupId,@locationId,@announcementId,@announcementOn,@videoQuality,NULL,@forcedPlaylist,@forcedContentId,@blackout,@defaultPlaylist,@baseUptimeSec,@sortOrder,@offlineAlertsMuted,@outputIndex,@tapoPlugIp)',
+    'INSERT INTO devices (id, name, ip, mac, groupId, locationId, announcementId, announcementOn, videoQuality, lastSeenAt, forcedPlaylist, forcedContentId, blackout, defaultPlaylist, baseUptimeSec, sortOrder, offlineAlertsMuted, outputIndex, tapoPlugIp, kind, roomId) ' +
+    'VALUES (@id,@name,@ip,@mac,@groupId,@locationId,@announcementId,@announcementOn,@videoQuality,NULL,@forcedPlaylist,@forcedContentId,@blackout,@defaultPlaylist,@baseUptimeSec,@sortOrder,@offlineAlertsMuted,@outputIndex,@tapoPlugIp,@kind,@roomId)',
   );
   const insertPowerSchedule = db.prepare(
     'INSERT INTO power_schedules (id, deviceId, daysOfWeek, onTime, offTime) VALUES (@id,@deviceId,@daysOfWeek,@onTime,@offTime)',
@@ -1399,6 +1552,9 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
       outputIndex: device.outputIndex ?? 1,
       // A backup taken before Tapo plugs existed has no such field at all.
       tapoPlugIp: device.tapoPlugIp ?? null,
+      // Likewise for one taken before browser screens and rooms existed.
+      kind: device.kind === 'browser' ? 'browser' : 'pi',
+      roomId: device.roomId && roomIds.has(device.roomId) ? device.roomId : null,
       // uptimeSec itself resets to NULL like the rest of this device's live
       // diagnostics (see this function's own doc comment) until its Pi heartbeats
       // again — but the lifetime total leading up to the backup is real history,

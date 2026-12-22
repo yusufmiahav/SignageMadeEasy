@@ -24,6 +24,10 @@ services:
     environment:
       - PORT=4000
       - SIGNAGE_DATA_DIR=/app/data
+      # Scheduled events, announcements and plug on/off times use the container's local
+      # time, which is UTC without this — an hour late all summer. (Room bookings are
+      # always read as London time, whatever this says.)
+      - TZ=Europe/London
       # The PIN the control app asks for before it'll show or change anything on this
       # hub — see hub/README.md's "Login PIN" section. Defaults to Abc123 if unset —
       # CHANGE IT: put `SIGNAGE_PIN=yourpin` in hub/.env (git-ignored, next to this

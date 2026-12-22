@@ -1,13 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIPv4 } from 'node:net';
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
+import QRCode from 'qrcode';
 import * as store from '../store.js';
 import { parseEventInput } from '../scheduleEventInput.js';
 import * as piAgent from '../piAgent.js';
 import * as tapoPower from '../tapoPower.js';
 import { requireAuth } from '../auth.js';
 import { DATA_DIR } from '../db.js';
+import type { Device } from '../types.js';
 
 export const devicesRouter = Router();
 
@@ -36,6 +38,19 @@ function publicHubUrl(req: Request): string {
   return process.env.SIGNAGE_PUBLIC_HUB_URL ?? `${req.protocol}://${req.get('host')}`;
 }
 
+/** For every route below that relays to a Pi's local agent: a browser screen has none, so say so instead of calling an address where something else — or nothing — is listening. */
+function refuseWithoutAgent(device: Device, res: Response): boolean {
+  if (device.kind !== 'browser') return false;
+  res.status(400).json({ error: "Not available on a browser screen — it has no SignageMadeEasy software to control" });
+  return true;
+}
+
+async function screenLink(req: Request, deviceId: string, hubUrl?: unknown): Promise<{ screenUrl: string; qrDataUrl: string }> {
+  const base = (typeof hubUrl === 'string' && hubUrl.trim()) || publicHubUrl(req);
+  const screenUrl = `${base.replace(/\/+$/, '')}/screen/${deviceId}`;
+  return { screenUrl, qrDataUrl: await QRCode.toDataURL(screenUrl, { margin: 1, width: 400 }) };
+}
+
 // The Pi's own poller calls this autonomously every ~5s with no login flow — it must
 // stay reachable without a session, so it's registered before the requireAuth gate
 // below rather than being just another route this router happens to protect.
@@ -45,8 +60,10 @@ devicesRouter.post('/:id/heartbeat', (req, res) => {
   // The Pi reports its own IP (it knows which interface it's actually using), but
   // this route has no login, so only accept something that's plainly an IPv4
   // address — never an arbitrary hostname/URL the hub would later send commands to.
+  // A browser can't know its own address, so its heartbeat leaves this to the connection
+  // — which Node reports as ::ffff:10.0.0.5 when listening on both IPv4 and IPv6.
   const reported = req.body?.ip;
-  const ip = typeof reported === 'string' && isIPv4(reported) ? reported : (req.ip ?? device.ip);
+  const ip = typeof reported === 'string' && isIPv4(reported) ? reported : (req.ip?.replace(/^::ffff:/, '') ?? device.ip);
   const { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable } = req.body ?? {};
   store.recordHeartbeat(req.params.id, ip, { tempC, throttled, uptimeSec, diskFreeMb, diskTotalMb, usbOverrideActive, playerStartedAt, version, dualOutputCapable });
   res.status(204).end();
@@ -131,7 +148,7 @@ devicesRouter.post('/pair', async (req, res) => {
   // IP change already gets via the heartbeat path, with nothing to type by hand.
   const existingByMac = mac ? store.listDevices().find((d) => d.mac === mac && d.outputIndex === resolvedOutput) : undefined;
   if (existingByMac) {
-    if (existingByMac.ip !== ip && store.listDevices().some((d) => d.id !== existingByMac.id && d.ip === ip)) {
+    if (existingByMac.ip !== ip && store.listDevices().some((d) => d.kind === 'pi' && d.id !== existingByMac.id && d.ip === ip)) {
       return res.status(409).json({ error: `A screen is already paired at ${ip}` });
     }
     if (existingByMac.ip !== ip) store.setDeviceIp(existingByMac.id, ip);
@@ -148,7 +165,7 @@ devicesRouter.post('/pair', async (req, res) => {
   // Two Device rows CAN share an ip now — a dual-output Pi/PC's two outputs — but
   // never the same ip AND the same output: that would be re-pairing the one screen
   // the hub already knows about, not adding a new one.
-  if (store.listDevices().some((d) => d.ip === ip && d.outputIndex === resolvedOutput)) {
+  if (store.listDevices().some((d) => d.kind === 'pi' && d.ip === ip && d.outputIndex === resolvedOutput)) {
     return res.status(409).json({ error: resolvedOutput === 2 ? `Output 2 at ${ip} is already paired` : `A screen is already paired at ${ip}` });
   }
 
@@ -167,8 +184,35 @@ devicesRouter.post('/pair', async (req, res) => {
   res.status(201).json(device);
 });
 
+// Android signboards and anything else that just opens a web page (see
+// hub/browser-player/). Nothing to hand shake with, so this only creates the record and
+// returns the address to open on the screen; its IP arrives with its first heartbeat.
+devicesRouter.post('/pair-browser', async (req, res) => {
+  const { name, groupId, locationId, hubUrl } = req.body ?? {};
+  if (typeof groupId !== 'string' && groupId !== null) {
+    return res.status(400).json({ error: 'groupId must be a string or null (no group)' });
+  }
+  if (locationId !== undefined && locationId !== null && typeof locationId !== 'string') {
+    return res.status(400).json({ error: 'locationId must be a string or null' });
+  }
+  const resolvedName = typeof name === 'string' && name.trim() ? name.trim() : 'Screen';
+  const device = store.pairDevice({ name: resolvedName, ip: '', groupId, locationId: locationId ?? null, status: 'offline', kind: 'browser' });
+  res.status(201).json({ device, ...(await screenLink(req, device.id, hubUrl)) });
+});
+
+/** The same address again, for setting a signboard up later or after a factory reset. */
+devicesRouter.get('/:id/screen-link', async (req, res) => {
+  const device = store.getDevice(req.params.id);
+  if (device?.kind !== 'browser') return res.status(404).json({ error: 'not found' });
+  res.json(await screenLink(req, device.id));
+});
+
 devicesRouter.patch('/:id', async (req, res) => {
-  const { name, groupId, locationId, videoQuality, ip, hubUrl, offlineAlertsMuted, tapoPlugIp } = req.body ?? {};
+  const { name, groupId, locationId, videoQuality, ip, hubUrl, offlineAlertsMuted, tapoPlugIp, roomId } = req.body ?? {};
+  if (roomId !== undefined) {
+    if (roomId !== null && (typeof roomId !== 'string' || !store.getRoom(roomId))) return res.status(400).json({ error: 'roomId must be an existing room or null' });
+    store.setDeviceRoom(req.params.id, roomId);
+  }
   if (typeof name === 'string') store.renameDevice(req.params.id, name);
   if (typeof offlineAlertsMuted === 'boolean') store.setDeviceOfflineAlertsMuted(req.params.id, offlineAlertsMuted);
   // groupId: null moves the device to "standalone, no group" — distinct from
@@ -212,9 +256,10 @@ devicesRouter.patch('/:id', async (req, res) => {
   if (typeof ip === 'string' && ip.trim()) {
     const device = store.getDevice(req.params.id);
     if (!device) return res.status(404).json({ error: 'not found' });
+    if (refuseWithoutAgent(device, res)) return;
     const trimmedIp = ip.trim();
     if (trimmedIp !== device.ip) {
-      if (store.listDevices().some((d) => d.id !== device.id && d.ip === trimmedIp)) {
+      if (store.listDevices().some((d) => d.kind === 'pi' && d.id !== device.id && d.ip === trimmedIp)) {
         return res.status(409).json({ error: `A screen is already paired at ${trimmedIp}` });
       }
       store.setDeviceIp(device.id, trimmedIp);
@@ -243,12 +288,13 @@ devicesRouter.delete('/:id', (req, res) => {
   // Best-effort and fire-and-forget: don't make "delete" feel slow waiting on a Pi
   // that might be offline. If this doesn't land, the Pi's own poller notices within
   // one cycle anyway (its next /api/player/:id/state call 404s and it self-unpairs).
-  if (device) piAgent.unpair(device.ip, device.outputIndex).catch(() => {});
+  if (device?.kind === 'pi') piAgent.unpair(device.ip, device.outputIndex).catch(() => {});
 });
 
 devicesRouter.post('/:id/restart', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     await piAgent.restart(device.ip);
     res.status(204).end();
@@ -265,6 +311,7 @@ devicesRouter.post('/:id/restart', async (req, res) => {
 devicesRouter.get('/:id/ndi-sources', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     res.json({ sources: await piAgent.listNdiSources(device.ip) });
   } catch {
@@ -276,6 +323,7 @@ devicesRouter.get('/:id/ndi-sources', async (req, res) => {
 devicesRouter.post('/:id/identify-flash', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     await piAgent.identifyFlash(device.ip, device.outputIndex);
     res.status(204).end();
@@ -291,6 +339,7 @@ devicesRouter.post('/:id/identify-flash', async (req, res) => {
 devicesRouter.post('/:id/pdf-jump', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   const { page } = req.body ?? {};
   if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) {
     return res.status(400).json({ error: 'page must be a positive integer' });
@@ -313,6 +362,7 @@ devicesRouter.post('/:id/pdf-jump', async (req, res) => {
 devicesRouter.get('/:id/preview', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   const cachePath = previewCachePath(device.id);
   try {
     const jpeg = await piAgent.preview(device.ip, device.outputIndex);
@@ -339,6 +389,7 @@ devicesRouter.get('/:id/preview', async (req, res) => {
 devicesRouter.post('/:id/update', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     await piAgent.update(device.ip);
     // The agent has accepted the trigger (not necessarily finished — see
@@ -357,6 +408,7 @@ devicesRouter.post('/:id/update', async (req, res) => {
 devicesRouter.post('/:id/reprovision', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     await piAgent.reprovision(device.ip);
     store.markUpdateTriggered(device.id, device.name, 'reprovision');
@@ -374,6 +426,7 @@ devicesRouter.post('/:id/reprovision', async (req, res) => {
 devicesRouter.post('/:id/clear-usb-override', async (req, res) => {
   const device = store.getDevice(req.params.id);
   if (!device) return res.status(404).json({ error: 'not found' });
+  if (refuseWithoutAgent(device, res)) return;
   try {
     await piAgent.clearUsbOverride(device.ip);
     store.setDeviceUsbOverrideActive(device.id, false);

@@ -2,9 +2,9 @@ import type { Device, Group, LibraryItem, ScheduleEvent } from './types';
 
 export interface ActiveContent {
   ids: string[];
-  /** "blackout" | "forced" | "event" | "default" */
-  kind: 'blackout' | 'forced' | 'event' | 'default';
-  /** "Blackout" | "Forced" | the event's name | "Default playlist" */
+  /** "blackout" | "forced" | "room" | "event" | "default" */
+  kind: 'blackout' | 'forced' | 'room' | 'event' | 'default';
+  /** "Blackout" | "Forced" | "<room> live" | the event's name | "Default playlist" */
   label: string;
 }
 
@@ -23,25 +23,36 @@ function eventMatchesNow(e: ScheduleEvent, today: string, hhmm: string, dayOfWee
   return true;
 }
 
+// Mirrors hub/src/store.ts's liveRoomContent. Whether the room is live is the hub's
+// answer, not worked out again here: it needs the booking feed.
+function liveRoomContent(device: Device): ActiveContent | null {
+  const room = device.roomStatus;
+  if (!room?.live || room.livePlaylist.length === 0) return null;
+  return { ids: room.livePlaylist, kind: 'room', label: `${room.roomName} live` };
+}
+
 /**
  * Resolution order (highest priority first):
  * 1. blackout, if set — every screen in this group goes plain black, above
  *    even forced content (an emergency override).
  * 2. forcedPlaylist, if non-empty — that fixed sequence, shown until cleared
  *    (same per-item duration/looping behavior as defaultPlaylist).
- * 3. An event whose date range includes today — that event's item set,
+ * 3. For a screen assigned to a room that's booked right now: that room's live
+ *    playlist, if it has one (passed in as `room` — see liveRoomContent).
+ * 4. An event whose date range includes today — that event's item set,
  *    replacing the default playlist entirely for the range. If the event also has
  *    a startTime/endTime, it only applies during that daily window; outside it,
  *    the default playlist plays as usual (doesn't support crossing midnight).
- * 4. Otherwise the group's defaultPlaylist, looping.
+ * 5. Otherwise the group's defaultPlaylist, looping.
  */
-export function activeContentIds(group: Group, now: Date = new Date()): ActiveContent {
+export function activeContentIds(group: Group, now: Date = new Date(), room: ActiveContent | null = null): ActiveContent {
   if (group.blackout) {
     return { ids: [], kind: 'blackout', label: 'Blackout' };
   }
   if (group.forcedPlaylist.length > 0) {
     return { ids: group.forcedPlaylist, kind: 'forced', label: 'Forced' };
   }
+  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = group.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -85,7 +96,7 @@ export function nowPlayingItem(group: Group, libraryById: Map<string, LibraryIte
 export function activeContentIdsForDeviceInGroup(device: Device, group: Group, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  return activeContentIds(group, now);
+  return activeContentIds(group, now, liveRoomContent(device));
 }
 
 function firstResolvedItemForDeviceInGroup(device: Device, group: Group, libraryById: Map<string, LibraryItem>): LibraryItem | undefined {
@@ -111,6 +122,8 @@ export function nowPlayingItemForDeviceInGroup(device: Device, group: Group, lib
 export function activeContentIdsForDevice(device: Device, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
+  const room = liveRoomContent(device);
+  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = device.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));

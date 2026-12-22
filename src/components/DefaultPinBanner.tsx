@@ -17,7 +17,7 @@ export function DefaultPinBanner() {
       <div>
         <strong>You're still using the default PIN.</strong> Anyone on your network can log in and control
         every screen. On the hub, put <code>SIGNAGE_PIN=your-new-pin</code> in <code>hub/.env</code> and
-        run <code>docker compose -f hub/docker-compose.yml up -d</code>.
+        restart it (see &ldquo;Login PIN&rdquo; in <code>hub/README.md</code>).
       </div>
     </div>
   );

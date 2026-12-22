@@ -82,6 +82,7 @@ export function ScheduleEditor({ target, libraryById, actions, onBack }: Schedul
             <span className="device-row-name">{playing ? playing.name : target.active.kind === 'blackout' ? 'Black screen' : 'Nothing'}{alsoPlaying.length > 0 ? ` +${alsoPlaying.length} more` : ''}</span>
             <ActiveTag active={target.active} />
           </div>
+          {target.active.kind === 'room' && <p className="schedule-note">This room is booked, so its live playlist is showing. The schedule carries on when the booking ends.</p>}
           {overridden && <p className="schedule-note">This schedule is on hold. It carries on when you end the {target.active.kind === 'forced' ? 'override' : 'blackout'} on Home.</p>}
         </div>
       </div>

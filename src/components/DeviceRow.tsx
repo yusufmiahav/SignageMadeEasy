@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Icon } from './icons/Icon';
 import { Menu, type MenuEntry } from './Menu';
 import { previewImageUrl } from './libraryItemMeta';
+import { venueTime } from '../utils/venueTime';
 import type { Device, LibraryItem, Location } from '../api/types';
 
 export type DeviceView = 'rows' | 'tiles' | 'compact';
@@ -41,6 +42,10 @@ export interface DeviceRowProps {
   onRename: (id: string, name: string) => void;
   onFlash: (device: Device) => void;
   onRestart: (device: Device) => void;
+  /** Browser-only screens: the address to open on the screen. */
+  onShowLink: (device: Device) => void;
+  /** Omitted when there are no rooms. */
+  onChooseRoom?: (device: Device) => void;
   /** Opens the full move dialog (group + location). */
   onMove: (device: Device) => void;
   onPairSecondOutput: (device: Device) => void;
@@ -70,7 +75,7 @@ export interface DeviceRowProps {
 export function DeviceRow(props: DeviceRowProps) {
   const {
     device, nowPlaying, nowPlayingItem, announcement, locations, view, selectMode, selected, onToggleSelect,
-    canMoveUp, canMoveDown, onMoveUp, onMoveDown, onRename, onFlash, onRestart, onMove,
+    canMoveUp, canMoveDown, onMoveUp, onMoveDown, onRename, onFlash, onRestart, onShowLink, onChooseRoom, onMove,
     onPairSecondOutput, hasSecondOutput, onRemove, onPickAnnouncement, onToggleAnnouncement, onSetVideoQuality,
     onPreview, advancedInfo, hideAnnouncementRow, forcedContentName, onForceContent, onForceAnnouncement,
     onOpenBlackout, onStopForcedContent, onStopBlackout, onClearUsbOverride,
@@ -81,6 +86,8 @@ export function DeviceRow(props: DeviceRowProps) {
   const skipSave = useRef(false);
   const thumb = nowPlayingItem && previewImageUrl(nowPlayingItem);
   const isOnline = device.status === 'online';
+  // An Android signboard or TV just showing a web page: nothing on it to blink or restart.
+  const isBrowser = device.kind === 'browser';
   const isOverridden = device.forcedPlaylist.length > 0;
 
   const save = () => {
@@ -96,6 +103,7 @@ export function DeviceRow(props: DeviceRowProps) {
     nowPlayingItem ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: () => onPreview(nowPlayingItem) } : null,
     { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); skipSave.current = false; setEditing(true); } },
     { label: 'Change group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
+    onChooseRoom ? { label: device.roomStatus ? `Room: ${device.roomStatus.roomName}…` : 'Choose room…', icon: 'grid', hint: 'Shows the room\'s live playlist while it\'s booked', onSelect: () => onChooseRoom(device) } : null,
     'divider',
     { heading: 'Override this screen' },
     isOverridden
@@ -119,7 +127,7 @@ export function DeviceRow(props: DeviceRowProps) {
     device.dualOutputCapable && device.outputIndex === 1 && !hasSecondOutput
       ? { label: 'Pair second output…', icon: 'copy', onSelect: () => onPairSecondOutput(device) }
       : null,
-    { label: 'Restart…', icon: 'restart', onSelect: () => onRestart(device), hint: isOnline ? undefined : 'Not heard from recently — may not respond' },
+    isBrowser ? null : { label: 'Restart…', icon: 'restart', onSelect: () => onRestart(device), hint: isOnline ? undefined : 'Not heard from recently — may not respond' },
     { label: 'Remove screen…', icon: 'trash', danger: true, onSelect: () => onRemove(device.id) },
   ];
 
@@ -168,13 +176,17 @@ export function DeviceRow(props: DeviceRowProps) {
           {device.blackout && <span className="tag tag-warning">Blackout</span>}
           {isOverridden && <span className="tag tag-accent" title={forcedContentName}>Override</span>}
           {device.usbOverrideActive && <span className="tag tag-accent">USB</span>}
+          {device.roomStatus?.live && device.roomStatus.liveUntil !== null && (
+            <span className="tag tag-accent" title={device.roomStatus.event ?? undefined}>Live until {venueTime(device.roomStatus.liveUntil)}</span>
+          )}
           {device.updateStatus === 'updating' && <span className="tag tag-accent">Updating…</span>}
           {device.updateStatus === 'failed' && <span className="tag tag-warning">Update failed?</span>}
         </div>
         <div className="device-row-meta">
           <span className={isOnline ? 'is-online' : 'is-offline'}>{isOnline ? 'Online' : 'Offline'}</span>
-          <span>{device.ip}{device.outputIndex === 2 ? ' · out 2' : ''}</span>
+          <span>{device.ip || 'Link not opened yet'}{device.outputIndex === 2 ? ' · out 2' : ''}</span>
           <span className="truncate" title={nowPlaying}>▶ {isOverridden ? forcedContentName : (nowPlayingItem?.name ?? nowPlaying)}</span>
+          {device.roomStatus && <span>{device.roomStatus.roomName}</span>}
           {!device.groupId && locationName(device.locationId) && <span>{locationName(device.locationId)}</span>}
           {advancedInfo && device.tempC != null && (
             <span className={isCurrentlyThrottled(device.throttled) ? 'is-offline' : undefined}>
@@ -187,7 +199,11 @@ export function DeviceRow(props: DeviceRowProps) {
       </div>
 
       <div className="device-row-controls">
-        <button
+        {isBrowser ? (
+          <button type="button" className="btn btn-secondary btn-sm device-row-identify" aria-label={`Show link for ${device.name}`} title="The address to open on this screen" onClick={() => onShowLink(device)}>
+            <Icon name="copy" size={15} /> <span className="device-row-identify-label">Show link</span>
+          </button>
+        ) : <button
           type="button"
           className="btn btn-secondary btn-sm device-row-identify"
           aria-label={`Identify ${device.name}`}
@@ -195,7 +211,7 @@ export function DeviceRow(props: DeviceRowProps) {
           onClick={() => onFlash(device)}
         >
           <Icon name="lightbulb" size={15} /> <span className="device-row-identify-label">Identify</span>
-        </button>
+        </button>}
         <div className="reorder-arrows reorder-arrows-row">
           <button type="button" className="btn btn-ghost" aria-label={`Move ${device.name} up`} title="Move up" disabled={!canMoveUp} onClick={onMoveUp}>
             <Icon name="chevronUp" size={15} />

@@ -47,11 +47,13 @@ interface ForceContentDialogProps {
   isGlobal: boolean;
   /** The forced playlist's current contents, in order — empty means not currently forced. */
   currentIds: string[];
+  /** Replaces the forced-content wording, for the other places that need this same ordered picker (a room's live playlist). */
+  copy?: { title: string; intro: string; clear: string; heading: string; empty: string };
   onConfirm: (libIds: string[]) => Promise<void>;
   onClose: () => void;
 }
 
-export function ForceContentDialog({ app, scopeLabel, isGlobal, currentIds, onConfirm, onClose }: ForceContentDialogProps) {
+export function ForceContentDialog({ app, scopeLabel, isGlobal, currentIds, copy, onConfirm, onClose }: ForceContentDialogProps) {
   const { library, folders } = app;
   const [selected, setSelected] = useState<string[]>(currentIds);
   const byId = new Map(library.map((item) => [item.id, item]));
@@ -80,9 +82,9 @@ export function ForceContentDialog({ app, scopeLabel, isGlobal, currentIds, onCo
   );
 
   return (
-    <DialogShell title={currentIds.length > 0 ? 'Edit forced content' : 'Force content'} onClose={onClose}>
+    <DialogShell title={copy?.title ?? (currentIds.length > 0 ? 'Edit forced content' : 'Force content')} onClose={onClose}>
       <p className="dialog-body" style={{ margin: 0 }}>
-        Stops the rolling schedule on {scopeLabel} and plays this fixed sequence — in order, looping — until you turn it off. Add more than one item to force a playlist instead of just one piece of content.
+        {copy?.intro ?? `Stops the rolling schedule on ${scopeLabel} and plays this fixed sequence — in order, looping — until you turn it off. Add more than one item to force a playlist instead of just one piece of content.`}
       </p>
       {isGlobal && selected.length > 0 && (
         <div className="dialog-warning">
@@ -91,13 +93,13 @@ export function ForceContentDialog({ app, scopeLabel, isGlobal, currentIds, onCo
         </div>
       )}
       <button type="button" className="btn btn-secondary btn-block" disabled={selected.length === 0} onClick={() => setSelected([])}>
-        Back to rolling schedule
+        {copy?.clear ?? 'Back to rolling schedule'}
       </button>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <h2 style={{ margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>Forced playlist</h2>
+        <h2 style={{ margin: 0, fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.6 }}>{copy?.heading ?? 'Forced playlist'}</h2>
         {selectedItems.length === 0 ? (
-          <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>Nothing forced — pick from your library below.</p>
+          <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>{copy?.empty ?? 'Nothing forced — pick from your library below.'}</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {selectedItems.map((item, i) => (

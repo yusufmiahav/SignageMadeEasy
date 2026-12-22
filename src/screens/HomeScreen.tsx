@@ -4,6 +4,7 @@ import { DeviceRow, type DeviceView } from '../components/DeviceRow';
 import { Menu, type MenuEntry } from '../components/Menu';
 import { BatchConfirmDialog, type BatchConfirmDialogProps } from '../components/dialogs/BatchConfirmDialog';
 import { BatchEditIpDialog } from '../components/dialogs/BatchEditIpDialog';
+import { ChooseRoomDialog } from '../components/dialogs/ChooseRoomDialog';
 import type { AppState } from '../hooks/useAppState';
 import { activeAnnouncementId, activeContentIds, forcedPlaylistLabel, nowPlayingItemForDevice, nowPlayingNameForDevice, nowPlayingItemForDeviceInGroup, nowPlayingNameForDeviceInGroup } from '../api/resolve';
 import type { Device, Group, LibraryItem } from '../api/types';
@@ -28,6 +29,7 @@ interface HomeScreenProps {
   onForceContentForDevices: (deviceIds: string[]) => void;
   onOpenBlackoutForDevices: (deviceIds: string[]) => void;
   onMoveDevice: (device: Device) => void;
+  onShowScreenLink: (device: Device) => void;
   onPairSecondOutput: (device: Device) => void;
   onPickAnnouncement: (device: Device) => void;
   onPreviewContent: (item: LibraryItem) => void;
@@ -93,6 +95,7 @@ export function HomeScreen({
   onForceContentForDevices,
   onOpenBlackoutForDevices,
   onMoveDevice,
+  onShowScreenLink,
   onPairSecondOutput,
   onPickAnnouncement,
   onPreviewContent,
@@ -130,6 +133,8 @@ export function HomeScreen({
   // Every batch action that changes or disrupts screens goes through this popup first.
   const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
   const [editingIps, setEditingIps] = useState<Device[] | null>(null);
+  const [choosingRoom, setChoosingRoom] = useState<Device[] | null>(null);
+  const { rooms } = app.roomsData;
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const hasSecondOutput = (device: Device) => devices.some((d) => d.ip === device.ip && d.outputIndex === 2);
@@ -150,7 +155,7 @@ export function HomeScreen({
     if (!q) return true;
     const group = d.groupId ? groups.find((g) => g.id === d.groupId) : undefined;
     const locId = group ? group.locationId : d.locationId;
-    return [d.name.toLowerCase(), d.ip, d.mac?.toLowerCase() ?? '', d.groupId ? groupNameById.get(d.groupId) ?? '' : '', locId ? locationNameById.get(locId) ?? '' : '']
+    return [d.name.toLowerCase(), d.ip, d.mac?.toLowerCase() ?? '', d.roomStatus?.roomName.toLowerCase() ?? '', d.groupId ? groupNameById.get(d.groupId) ?? '' : '', locId ? locationNameById.get(locId) ?? '' : '']
       .some((field) => field.includes(q));
   };
   const matchesStatus = (d: Device) => filter === 'all' || (filter === 'online' ? d.status === 'online' : d.status !== 'online');
@@ -222,6 +227,8 @@ export function HomeScreen({
               onRename={renameDevice}
               onFlash={(d) => void flashDevice(d)}
               onRestart={(d) => void restartDevice(d)}
+              onShowLink={onShowScreenLink}
+              onChooseRoom={rooms.length > 0 ? (d) => setChoosingRoom([d]) : undefined}
               onMove={onMoveDevice}
               onPairSecondOutput={onPairSecondOutput}
               hasSecondOutput={hasSecondOutput(device)}
@@ -323,6 +330,12 @@ export function HomeScreen({
   const screensWord = `${n} screen${n === 1 ? '' : 's'}`;
   const ask = (p: Omit<BatchConfirmDialogProps, 'onClose' | 'devices'> & { devices?: Device[] }) =>
     setPending({ devices: selectedDevices, ...p });
+  // Browser screens have no software on them to blink, update or restart, so those actions skip them.
+  const piScreens = selectedDevices.filter((d) => d.kind === 'pi');
+  const skipped = n - piScreens.length;
+  const piWord = `${piScreens.length} screen${piScreens.length === 1 ? '' : 's'}`;
+  const forPis = { devices: piScreens, note: skipped > 0 ? `${skipped} browser screen${skipped === 1 ? ' is' : 's are'} left out: nothing on ${skipped === 1 ? 'it' : 'them'} can be controlled this way.` : undefined };
+  const noPis = piScreens.length === 0;
   const withPlug = selectedDevices.filter((d) => d.tapoPlugIp);
   const withUsb = selectedDevices.filter((d) => d.usbOverrideActive);
   const batchEntries: MenuEntry[] = [
@@ -357,8 +370,9 @@ export function HomeScreen({
     },
     'divider',
     { heading: 'Screen settings' },
-    { label: 'Identify (blink)', icon: 'lightbulb', onSelect: () => void identifyDevices(selectedDevices) },
-    { label: 'Edit IP addresses…', icon: 'pencil', onSelect: () => setEditingIps(selectedDevices) },
+    { label: 'Identify (blink)', icon: 'lightbulb', disabled: noPis, onSelect: () => void identifyDevices(piScreens) },
+    rooms.length > 0 && { label: 'Choose room…', icon: 'grid', onSelect: () => setChoosingRoom(selectedDevices) },
+    { label: 'Edit IP addresses…', icon: 'pencil', disabled: noPis, onSelect: () => setEditingIps(piScreens) },
     {
       label: 'Video: Optimised…', icon: 'video',
       onSelect: () => ask({
@@ -378,27 +392,27 @@ export function HomeScreen({
     'divider',
     { heading: 'Maintenance' },
     {
-      label: 'Update software…', icon: 'download',
+      label: 'Update software…', icon: 'download', disabled: noPis,
       onSelect: () => ask({
-        title: `Update ${screensWord}?`, confirmLabel: `Update ${screensWord}`, warnOffline: true,
+        ...forPis, title: `Update ${piWord}?`, confirmLabel: `Update ${piWord}`, warnOffline: true,
         message: 'Each screen downloads the latest player, rebuilds and restarts it. Screens blank for about 10–30 seconds.',
-        onConfirm: () => updateDevices(selectedDevices),
+        onConfirm: () => updateDevices(piScreens),
       }),
     },
     {
-      label: 'Re-provision (reflash)…', icon: 'uploadCloud', danger: true,
+      label: 'Re-provision (reflash)…', icon: 'uploadCloud', danger: true, disabled: noPis,
       onSelect: () => ask({
-        title: `Re-provision ${screensWord}?`, confirmLabel: `Re-provision ${screensWord}`, danger: true, warnOffline: true,
+        ...forPis, title: `Re-provision ${piWord}?`, confirmLabel: `Re-provision ${piWord}`, danger: true, warnOffline: true,
         message: 'Re-runs the full setup from GitHub — system packages, boot settings and the player — then reboots. Takes several minutes and screens go dark meanwhile. Only needed when Update isn\'t enough.',
-        onConfirm: () => reprovisionDevices(selectedDevices),
+        onConfirm: () => reprovisionDevices(piScreens),
       }),
     },
     {
-      label: 'Restart…', icon: 'restart',
+      label: 'Restart…', icon: 'restart', disabled: noPis,
       onSelect: () => ask({
-        title: `Restart ${screensWord}?`, confirmLabel: `Restart ${screensWord}`, danger: true, warnOffline: true,
+        ...forPis, title: `Restart ${piWord}?`, confirmLabel: `Restart ${piWord}`, danger: true, warnOffline: true,
         message: 'Each screen reboots and goes black for a minute or so while it comes back up.',
-        onConfirm: () => restartDevices(selectedDevices),
+        onConfirm: () => restartDevices(piScreens),
       }),
     },
     withPlug.length > 0 && {
@@ -464,7 +478,7 @@ export function HomeScreen({
           <input
             type="search"
             className="input"
-            placeholder="Search screens, IPs, groups or locations"
+            placeholder="Search screens, rooms, groups or IPs"
             aria-label="Search screens"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -603,6 +617,7 @@ export function HomeScreen({
         </div>
       )}
       {pending && <BatchConfirmDialog {...pending} onClose={() => setPending(null)} />}
+      {choosingRoom && <ChooseRoomDialog app={app} devices={choosingRoom} onClose={() => setChoosingRoom(null)} />}
       {editingIps && <BatchEditIpDialog devices={editingIps} onSave={setDeviceIps} onClose={() => setEditingIps(null)} />}
     </div>
   );

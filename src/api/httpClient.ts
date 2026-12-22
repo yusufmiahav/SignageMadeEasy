@@ -1,4 +1,4 @@
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationResult, UpdateEvent } from './types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, ScheduleEvent, ScreenLink, TapoScanResult, TflStationResult, UpdateEvent } from './types';
 import type { DevicePreview, DiscoveredDevice, SignageApiClient } from './client';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
@@ -140,6 +140,19 @@ export const httpClient: SignageApiClient = {
   renameDevice: (id, name) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ name }) }),
   reorderDevices: (ids) => request<void>('/api/devices/reorder', { method: 'PUT', ...json({ ids }) }),
   moveDevice: (id, groupId) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ groupId }) }),
+  pairBrowserScreen: (input) => request<{ device: Device } & ScreenLink>('/api/devices/pair-browser', { method: 'POST', ...json(input) }),
+  getScreenLink: (id) => request<ScreenLink>(`/api/devices/${id}/screen-link`),
+  setDeviceRoom: (id, roomId) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ roomId }) }),
+
+  // Rooms
+  getRooms: () => request<RoomsData>('/api/rooms'),
+  addRoom: (input) => request<Room>('/api/rooms', { method: 'POST', ...json(input) }),
+  updateRoom: async (id, changes) => { await request<Room>(`/api/rooms/${id}`, { method: 'PATCH', ...json(changes) }); },
+  deleteRoom: (id) => request<void>(`/api/rooms/${id}`, { method: 'DELETE' }),
+  setIvvySpaceIgnored: (id, ignored) => request<void>(`/api/rooms/spaces/${id}`, { method: 'PATCH', ...json({ ignored }) }),
+  setRoomFeedUrl: (url) => request<RoomFeedStatus>('/api/rooms/feed', { method: 'PUT', ...json({ url }) }),
+  testRoomFeed: async () => (await request<{ sessions: FeedTestSession[] }>('/api/rooms/feed/test', { method: 'POST' })).sessions,
+
   setDeviceLocation: (id, locationId) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ locationId }) }),
   setDeviceIp: (id, ip, hubUrl) => request<{ reconfigured: boolean }>(`/api/devices/${id}`, { method: 'PATCH', ...json({ ip, hubUrl }) }),
   removeDevice: (id) => request<void>(`/api/devices/${id}`, { method: 'DELETE' }),

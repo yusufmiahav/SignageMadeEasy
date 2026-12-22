@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AppShell, type Tab } from './components/layout/AppShell';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
+import { RoomsScreen } from './screens/RoomsScreen';
+import { ScreenLinkDialog } from './components/dialogs/ScreenLinkDialog';
 import { ScheduleScreen } from './screens/ScheduleScreen';
 import { AnnouncementsScreen } from './screens/AnnouncementsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -71,6 +73,8 @@ type DialogState =
   | { type: 'updateDevice'; device: Device }
   /** Settings screen's "Tapo plug" button (zap icon) — see TapoPlugDialog.tsx. */
   | { type: 'tapoPlug'; device: Device }
+  /** Settings screen's "Show link" button on a browser-only screen — see ScreenLinkDialog.tsx. */
+  | { type: 'screenLink'; device: Device }
   /** Settings screen's "Update all"/"Advanced > Re-provision all"/"Advanced > Restart all" buttons — see UpdateResultsDialog.tsx. */
   | { type: 'updateResults'; results: UpdateResult[]; kind: 'update' | 'reprovision' | 'restart' }
   | null;
@@ -138,6 +142,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onOpenBlackoutForDevice={(deviceId) => setDialog({ type: 'blackoutDevice', deviceId })}
             onForceContentForDevices={(deviceIds) => setDialog({ type: 'forceContentDevices', deviceIds })}
             onOpenBlackoutForDevices={(deviceIds) => setDialog({ type: 'blackoutDevices', deviceIds })}
+            onShowScreenLink={(device) => setDialog({ type: 'screenLink', device })}
             onMoveDevice={(device) => setDialog({ type: 'moveDevice', device })}
             onPairSecondOutput={(device) => setDialog({ type: 'pairSecondOutput', device })}
             onPickAnnouncement={(device) => setDialog({ type: 'announcementPicker', device })}
@@ -165,6 +170,9 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
           />
         )}
+        {tab === 'rooms' && (
+          <RoomsScreen app={app} onPreviewContent={(item) => setDialog({ type: 'preview', item })} onOpenSettings={() => setTab('settings')} />
+        )}
         {tab === 'announcements' && (
           <AnnouncementsScreen
             app={app}
@@ -185,6 +193,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onOpenDevicePreview={(device) => setDialog({ type: 'previewDevice', device })}
             onOpenDeviceUpdate={(device) => setDialog({ type: 'updateDevice', device })}
             onOpenTapoPlug={(device) => setDialog({ type: 'tapoPlug', device })}
+            onOpenScreenLink={(device) => setDialog({ type: 'screenLink', device })}
             onOpenUpdateResults={(results, kind) => setDialog({ type: 'updateResults', results, kind })}
           />
         )}
@@ -305,6 +314,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
       {dialog?.type === 'previewDevice' && <DevicePreviewDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'updateDevice' && <UpdateDeviceDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'tapoPlug' && <TapoPlugDialog app={app} device={dialog.device} onClose={closeDialog} />}
+      {dialog?.type === 'screenLink' && <ScreenLinkDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'updateResults' && <UpdateResultsDialog results={dialog.results} kind={dialog.kind} onClose={closeDialog} />}
 
       <Toast message={app.toast} />

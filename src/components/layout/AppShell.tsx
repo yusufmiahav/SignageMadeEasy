@@ -3,9 +3,10 @@ import { Icon, type IconName } from '../icons/Icon';
 import { HelpDialog } from '../dialogs/HelpDialog';
 import { OfflineAlertBanner } from '../OfflineAlertBanner';
 import { DefaultPinBanner } from '../DefaultPinBanner';
+import { hubName } from '../../api/auth';
 import type { Device } from '../../api/types';
 
-export type Tab = 'home' | 'library' | 'schedule' | 'announcements' | 'settings';
+export type Tab = 'home' | 'library' | 'schedule' | 'rooms' | 'announcements' | 'settings';
 
 // `short` is the phone tab-bar label — five tabs share ~390px, so the longest
 // name gets a shorter word instead of being cut off with an ellipsis.
@@ -13,6 +14,7 @@ const TABS: { id: Tab; label: string; short?: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'library', label: 'Library', icon: 'image' },
   { id: 'schedule', label: 'Schedule', icon: 'calendar' },
+  { id: 'rooms', label: 'Rooms', icon: 'grid' },
   { id: 'announcements', label: 'Announcements', short: 'Announce', icon: 'messageCircle' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
 ];
@@ -39,7 +41,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
   return (
     <div className="app-shell">
       <div className="app-mobile-topbar nav">
-        <span className="nav-brand">SignageMadeEasy</span>
+        <span className="nav-brand">{hubName()}</span>
         {/* Mirrors the desktop nav's own "+" below — without this, the global Add
             chooser (screen/location/group/content) was only reachable on desktop;
             on mobile, "Add content" specifically (UploadContentDialog) had no path
@@ -55,7 +57,7 @@ export function AppShell({ tab, onTabChange, deviceCount, onlineCount, onAddScre
       </div>
 
       <div className="app-desktop-nav nav">
-        <span className="nav-brand">SignageMadeEasy</span>
+        <span className="nav-brand">{hubName()}</span>
         <span className="tag tag-neutral">{deviceCount} screen{deviceCount === 1 ? '' : 's'}</span>
         {deviceCount > 0 && (
           <>

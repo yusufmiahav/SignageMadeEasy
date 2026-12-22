@@ -22,7 +22,10 @@ export function isDefaultPin(): boolean {
 }
 
 const SECRET_PATH = path.join(DATA_DIR, '.session-secret');
-const COOKIE_NAME = 'signage_session';
+// Browsers share cookies between ports on the same address, so two hubs on one NAS
+// would log each other out if they used the same name.
+const PORT = process.env.PORT ?? '4000';
+const COOKIE_NAME = PORT === '4000' ? 'signage_session' : `signage_session_${PORT}`;
 const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 let cachedSecret: string | null = null;

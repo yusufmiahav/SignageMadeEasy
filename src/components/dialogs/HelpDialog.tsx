@@ -89,6 +89,12 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
           <IconRow icon="monitor" label="Single screens">Screens with no group have a schedule of their own, listed alongside the groups.</IconRow>
         </Section>
 
+        <Section icon="grid" title="Rooms">
+          <IconRow icon="calendar" label="Live">While a room is booked in iVvy, its screens show its live playlist. The rest of the time they show their normal content.</IconRow>
+          <IconRow icon="image" label="Live playlist">What the room's screens show during a booking. Use Select to give several rooms the same one.</IconRow>
+          <IconRow icon="pencil" label="Edit">Choose the room's screens, which iVvy spaces count as this room, and how early or late it stays live.</IconRow>
+        </Section>
+
         <Section icon="messageCircle" title="Announcements">
           <IconRow icon="messageCircle" label="Force on">Starts a ticker immediately for every screen in the selected group, overriding each screen's own toggle, until you stop it.</IconRow>
           <IconRow icon="calendar" label="Add schedule">Runs an announcement automatically during a date/time window with nobody forcing it manually.</IconRow>
