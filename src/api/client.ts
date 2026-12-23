@@ -162,7 +162,7 @@ export interface SignageApiClient {
   setRoomFeedUrl(url: string | null): Promise<RoomFeedStatus>;
   /** Fetches the saved feed now and lists today's bookings. */
   testRoomFeed(): Promise<FeedTestSession[]>;
-  /** Corrects the wording a booking puts on the door; null goes back to iVvy's. */
+  /** Corrects the wording a booking puts on the door; null goes back to iVvy's, and an empty subtitle shows each room's own name. */
   setBookingText(key: string, title: string | null, subtitle: string | null): Promise<void>;
 
   // Scenes — a saved set of content for many screens at once

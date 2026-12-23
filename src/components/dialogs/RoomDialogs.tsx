@@ -144,11 +144,12 @@ export function RoomTimingDialog({ app, rooms, onClose }: { app: AppState; rooms
 export function BookingTextDialog({ app, booking, onClose }: { app: AppState; booking: Booking; onClose: () => void }) {
   const [title, setTitle] = useState(booking.title ?? '');
   const [subtitle, setSubtitle] = useState(booking.subtitle ?? '');
+  const [useRoomName, setUseRoomName] = useState(booking.subtitle === '');
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
-    const ok = await app.setBookingText(booking.key, title.trim() || null, subtitle.trim() || null);
+    const ok = await app.setBookingText(booking.key, title.trim() || null, useRoomName ? '' : subtitle.trim() || null);
     setBusy(false);
     if (ok) onClose();
   };
@@ -162,7 +163,10 @@ export function BookingTextDialog({ app, booking, onClose }: { app: AppState; bo
       </div>
       <div className="field">
         <label htmlFor="door-subtitle">Use of the room</label>
-        <input className="input" id="door-subtitle" maxLength={200} placeholder={booking.sessionName || 'Room name'} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
+        <input className="input" id="door-subtitle" maxLength={200} placeholder={useRoomName ? (booking.roomNames.length === 1 ? booking.roomNames[0] : "Each room's own name") : booking.sessionName || 'Room name'} value={useRoomName ? '' : subtitle} disabled={useRoomName} onChange={(e) => setSubtitle(e.target.value)} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34, fontSize: 14, cursor: 'pointer' }}>
+          <input type="checkbox" checked={useRoomName} onChange={(e) => setUseRoomName(e.target.checked)} /> Show the room's name instead
+        </label>
       </div>
       <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Leave a box blank to use the wording from iVvy, shown in grey. This only changes this booking, and doesn't change iVvy.</p>
       <div className="dialog-actions">

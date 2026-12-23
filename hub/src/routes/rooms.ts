@@ -95,7 +95,7 @@ roomsRouter.put('/booking-text', (req, res) => {
   if (typeof key !== 'string' || !isOptionalText(title) || !isOptionalText(subtitle)) {
     return res.status(400).json({ error: 'key is required; title and subtitle must be text of up to 200 characters, or null' });
   }
-  if (!store.setBookingText(key, cleanText(title), cleanText(subtitle))) return res.status(404).json({ error: 'That booking is no longer in the feed' });
+  if (!store.setBookingText(key, cleanText(title), subtitle === '' ? '' : cleanText(subtitle))) return res.status(404).json({ error: 'That booking is no longer in the feed' });
   res.status(204).end();
 });
 

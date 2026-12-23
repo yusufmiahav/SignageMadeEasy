@@ -217,7 +217,15 @@ test('the door shows the event and what the room is used for, and both can be co
   assert.deepEqual([booking.key, booking.roomNames], ['Abbey Room', ['Abbey Room']]);
   assert.equal(store.setBookingText(booking.key, 'Corrected', 'Registration'), true);
   assert.deepEqual(door(), ['Corrected', 'Registration']);
+  store.updateRoom(room.id, { doorLabel: null });
+  roomStatus.setSessionsForTest([session('Abbey Room')]);
+  store.setBookingText(booking.key, null, '');
+  assert.deepEqual(door(), ['Example Event', 'Abbey Room'], "an empty use shows the room's name, not iVvy's wording");
+  assert.equal(store.listBookings()[0].subtitle, '');
   store.setBookingText(booking.key, null, null);
+  assert.deepEqual(door(), ['Example Event', 'Main Meeting']);
+  store.updateRoom(room.id, { doorLabel: 'Abbey Suite' });
+  roomStatus.setSessionsForTest([session('Abbey Room', { sessionName: '' })]);
   assert.deepEqual(door(), ['Example Event', 'Abbey Suite']);
   assert.equal(store.setBookingText('gone', 'x', null), false);
   roomStatus.setSessionsForTest([session('Abbey Room', { visible: false })]);

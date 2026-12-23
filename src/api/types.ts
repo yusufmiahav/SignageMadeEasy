@@ -286,7 +286,7 @@ export interface Booking {
   /** iVvy's own wording. */
   event: string;
   sessionName: string;
-  /** Typed-in corrections; null means iVvy's wording is used. */
+  /** Typed-in corrections; null means iVvy's wording is used. An empty subtitle means each room's own name. */
   title: string | null;
   subtitle: string | null;
 }

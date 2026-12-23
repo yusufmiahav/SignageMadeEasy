@@ -455,7 +455,8 @@ interface DoorTextRow { sessionKey: string; title: string | null; subtitle: stri
 function doorTextFor(session: IvvySession, room: Room): DoorText {
   const typed = db.prepare('SELECT title, subtitle FROM door_text WHERE sessionKey = ?').get(sessionKey(session)) as DoorTextRow | undefined;
   const title = typed?.title || session.event || session.company || room.name;
-  const subtitle = typed?.subtitle || session.sessionName || room.doorLabel || room.name;
+  const roomName = room.doorLabel || room.name;
+  const subtitle = typed?.subtitle === '' ? roomName : typed?.subtitle || session.sessionName || roomName;
   return { title, subtitle: subtitle === title ? '' : subtitle };
 }
 
@@ -482,12 +483,12 @@ export function listBookings(now: number = Date.now()): Booking[] {
 
 const DOOR_TEXT_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Null for either goes back to iVvy's wording. False if there's no such booking. */
+/** Null for either goes back to iVvy's wording; an empty subtitle shows each room's own name. False if there's no such booking. */
 export function setBookingText(key: string, title: string | null, subtitle: string | null): boolean {
   const session = roomStatus.getSessions().find((s) => sessionKey(s) === key);
   if (!session) return false;
   db.prepare('DELETE FROM door_text WHERE sessionKey = ? OR endMs < ?').run(key, Date.now() - DOOR_TEXT_KEPT_MS);
-  if (title || subtitle) db.prepare('INSERT INTO door_text (sessionKey, title, subtitle, endMs) VALUES (?,?,?,?)').run(key, title, subtitle, session.endMs);
+  if (title || subtitle !== null) db.prepare('INSERT INTO door_text (sessionKey, title, subtitle, endMs) VALUES (?,?,?,?)').run(key, title, subtitle, session.endMs);
   return true;
 }
 
