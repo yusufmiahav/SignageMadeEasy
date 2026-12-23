@@ -1,4 +1,4 @@
-import type { Device, Group, Room } from './types';
+import type { Device, Group, Room, Scene } from './types';
 
 /**
  * Where each library item is used, as readable labels ("Reception playlist",
@@ -6,7 +6,7 @@ import type { Device, Group, Room } from './types';
  * same references deleting an item removes — so an item missing from the map is
  * safe to clear: nothing on any screen changes. The hub re-checks before deleting.
  */
-export function libraryUsage(groups: Group[], devices: Device[], rooms: Room[] = []): Map<string, string[]> {
+export function libraryUsage(groups: Group[], devices: Device[], rooms: Room[] = [], scenes: Scene[] = []): Map<string, string[]> {
   const usage = new Map<string, string[]>();
   const add = (id: string | null | undefined, label: string) => {
     if (!id) return;
@@ -28,5 +28,6 @@ export function libraryUsage(groups: Group[], devices: Device[], rooms: Room[] =
     (d.events ?? []).forEach((e) => e.libIds.forEach((id) => add(id, `${d.name} schedule: ${e.name}`)));
   }
   for (const r of rooms) r.livePlaylist.forEach((id) => add(id, `${r.name} (room)`));
+  for (const s of scenes) Object.values(s.content).flat().forEach((id) => add(id, `${s.name} (scene)`));
   return usage;
 }

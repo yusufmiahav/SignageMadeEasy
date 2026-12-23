@@ -111,7 +111,7 @@ export function LibraryScreen({ app, onOpenAnnounceDialog, onOpenNdiDialog, onOp
   });
 
   // ---- Derived data ----
-  const usage = libraryUsage(groups, devices, app.roomsData.rooms);
+  const usage = libraryUsage(groups, devices, app.roomsData.rooms, app.scenesData.scenes);
   const usedIn = (item: LibraryItem) => usage.get(item.id) ?? [];
   const folderName = new Map(folders.map((f) => [f.id, f.name]));
   const allTags = [...new Set(library.flatMap((item) => item.tags))].sort();
