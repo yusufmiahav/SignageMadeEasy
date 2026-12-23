@@ -334,6 +334,24 @@ and browser tab (`SIGNAGE_NAME`).
 docker compose -f hub/docker-compose.conference.yml up -d --build
 ```
 
+This branch is that hub's own version, kept apart from the main one. It adds:
+
+- **Doors**: a booked room's screen shows the event name and what the room is used for
+  (iVvy's session name, or the room's name without one), black on white. The Rooms page can
+  correct either.
+- **Display hours**: screens are black outside them (07:00–19:00 until changed), unless the
+  room's booking is still running.
+- **Scenes**: content for every room at once, by room, so one can be set up before its screen
+  is connected.
+
+What wins, highest first: a screen's blackout, display hours, content forced on the screen, a
+scene switched on, a live booking, a scheduled scene, scheduled events, everyday content. The
+full order is on `activeContentFor` in `src/store.ts`.
+
+To use it through a Cloudflare tunnel as well, put a login in front of that address (Cloudflare
+Access) and set `SIGNAGE_PUBLIC_HUB_URL` in `hub/.env` to the local address, so the links given
+to screens keep working.
+
 Data goes in `hub/data-conference`, or wherever `CONFERENCE_DATA_DIR` in `hub/.env` points.
 Pair each screen with one hub only. `self-update.sh` and Settings' "Update hub" button only
 handle the main hub, so update this one with `git pull` and the command above.

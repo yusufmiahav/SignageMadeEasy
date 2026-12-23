@@ -1,4 +1,4 @@
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, ScheduleEvent, ScreenLink, TapoScanResult, TflStationResult, UpdateEvent } from './types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, DisplayHours, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, Scene, ScenesData, ScheduleEvent, ScreenLink, TapoScanResult, TflStationResult, UpdateEvent } from './types';
 import type { DevicePreview, DiscoveredDevice, SignageApiClient } from './client';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
@@ -152,6 +152,15 @@ export const httpClient: SignageApiClient = {
   setIvvySpaceIgnored: (id, ignored) => request<void>(`/api/rooms/spaces/${id}`, { method: 'PATCH', ...json({ ignored }) }),
   setRoomFeedUrl: (url) => request<RoomFeedStatus>('/api/rooms/feed', { method: 'PUT', ...json({ url }) }),
   testRoomFeed: async () => (await request<{ sessions: FeedTestSession[] }>('/api/rooms/feed/test', { method: 'POST' })).sessions,
+  setBookingText: (key, title, subtitle) => request<void>('/api/rooms/booking-text', { method: 'PUT', ...json({ key, title, subtitle }) }),
+
+  // Scenes
+  getScenes: () => request<ScenesData>('/api/scenes'),
+  addScene: (input) => request<Scene>('/api/scenes', { method: 'POST', ...json(input) }),
+  updateScene: async (id, changes) => { await request<Scene>(`/api/scenes/${id}`, { method: 'PATCH', ...json(changes) }); },
+  deleteScene: (id) => request<void>(`/api/scenes/${id}`, { method: 'DELETE' }),
+  setActiveScene: (id) => request<void>('/api/scenes/active', { method: 'PUT', ...json({ id }) }),
+  setDisplayHours: (displayHours) => request<void>('/api/settings', { method: 'PATCH', ...json({ displayHours }) }),
 
   setDeviceLocation: (id, locationId) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ locationId }) }),
   setDeviceIp: (id, ip, hubUrl) => request<{ reconfigured: boolean }>(`/api/devices/${id}`, { method: 'PATCH', ...json({ ip, hubUrl }) }),
@@ -209,7 +218,7 @@ export const httpClient: SignageApiClient = {
   // Settings
   getSettings: () => request<{
     safetyHold: boolean; savedHubNetworks: SavedHubNetwork[]; offlineAlertMinutes: number; blackoutAllActive: boolean;
-    tapoEmail: string | null; tapoConfigured: boolean;
+    tapoEmail: string | null; tapoConfigured: boolean; displayHours: DisplayHours;
   }>('/api/settings'),
   setSafetyHold: (safetyHold) => request<void>('/api/settings', { method: 'PATCH', ...json({ safetyHold }) }),
   setSavedHubNetworks: (networks) => request<void>('/api/settings/hub-networks', { method: 'PUT', ...json({ networks }) }),

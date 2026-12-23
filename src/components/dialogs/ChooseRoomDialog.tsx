@@ -30,7 +30,7 @@ export function ChooseRoomDialog({ app, devices, onClose }: { app: AppState; dev
         </select>
       </div>
       <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>
-        While the room is booked, {devices.length === 1 ? 'this screen shows' : 'these screens show'} its live playlist. The rest of the time {devices.length === 1 ? 'it shows its' : 'they show their'} normal content.
+        While the room is booked, {devices.length === 1 ? 'this screen shows' : 'these screens show'} the event's name. The rest of the time {devices.length === 1 ? 'it shows its' : 'they show their'} normal content.
       </p>
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>

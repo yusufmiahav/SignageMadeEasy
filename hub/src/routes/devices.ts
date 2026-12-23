@@ -35,7 +35,7 @@ function previewCachePath(deviceId: string): string {
 // person pairing say explicitly "this screen reaches the hub at X" per screen
 // instead, overriding this guess.
 function publicHubUrl(req: Request): string {
-  return process.env.SIGNAGE_PUBLIC_HUB_URL ?? `${req.protocol}://${req.get('host')}`;
+  return process.env.SIGNAGE_PUBLIC_HUB_URL || `${req.protocol}://${req.get('host')}`;
 }
 
 /** For every route below that relays to a Pi's local agent: a browser screen has none, so say so instead of calling an address where something else — or nothing — is listening. */

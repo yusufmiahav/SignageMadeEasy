@@ -1,4 +1,4 @@
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, ScheduleEvent, ScreenLink, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, DisplayHours, FeedTestSession, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomFeedStatus, RoomsData, SavedHubNetwork, Scene, ScenesData, ScheduleEvent, ScreenLink, TapoScanResult, TflStationConfig, TflStationResult, UpdateEvent } from './types';
 import { localStoreClient } from './localStore';
 import { httpClient } from './httpClient';
 
@@ -162,6 +162,17 @@ export interface SignageApiClient {
   setRoomFeedUrl(url: string | null): Promise<RoomFeedStatus>;
   /** Fetches the saved feed now and lists today's bookings. */
   testRoomFeed(): Promise<FeedTestSession[]>;
+  /** Corrects the wording a booking puts on the door; null goes back to iVvy's. */
+  setBookingText(key: string, title: string | null, subtitle: string | null): Promise<void>;
+
+  // Scenes — a saved set of content for many screens at once
+  getScenes(): Promise<ScenesData>;
+  addScene(input: Omit<Scene, 'id'>): Promise<Scene>;
+  updateScene(id: string, changes: Partial<Omit<Scene, 'id'>>): Promise<void>;
+  deleteScene(id: string): Promise<void>;
+  /** Puts a scene on now, until stopped with `null`. */
+  setActiveScene(id: string | null): Promise<void>;
+  setDisplayHours(hours: DisplayHours): Promise<void>;
 
   /** Files a standalone screen under a Location, or `null` to un-file it — meaningless while the screen belongs to a group (its Location comes from the group instead). */
   setDeviceLocation(id: string, locationId: string | null): Promise<void>;
@@ -311,6 +322,8 @@ export interface SignageApiClient {
     /** The configured Tapo account's email, shown so Settings can display which account is in use — null if none configured. The password itself is never sent back (write-only, same pattern as the hub's own PIN); use tapoConfigured to know whether one's set at all. */
     tapoEmail: string | null;
     tapoConfigured: boolean;
+    /** Null in standalone mode, which has no such setting. */
+    displayHours: DisplayHours | null;
   }>;
   /**
    * Defaults to true (see hub/src/store.ts's getSafetyHold): a Pi already caches its

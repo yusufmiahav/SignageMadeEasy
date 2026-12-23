@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { DialogShell } from './DialogShell';
+import { useUiSettings } from '../../hooks/useUiSettings';
 import type { Device } from '../../api/types';
 
 export interface BatchConfirmDialogProps {
@@ -29,6 +30,7 @@ export interface BatchConfirmDialogProps {
  */
 export function BatchConfirmDialog({ title, message, devices = [], rows, noun = 'screen', note, confirmLabel, danger, warnOffline, onConfirm, onClose }: BatchConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
+  const { advancedDeviceInfo } = useUiSettings();
   const offline = devices.filter((d) => d.status !== 'online');
   const count = rows ? rows.length : devices.length;
 
@@ -60,7 +62,7 @@ export function BatchConfirmDialog({ title, message, devices = [], rows, noun = 
             <li key={d.id}>
               <span className={`status-dot ${d.status}`} />
               <span className="truncate">{d.name}</span>
-              <span className="text-muted">{d.ip}</span>
+              {advancedDeviceInfo && <span className="text-muted">{d.ip}</span>}
             </li>
           ))}
         </ul>

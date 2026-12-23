@@ -58,13 +58,14 @@ export function OfflineAlertBanner({ devices, thresholdMinutes, onSetMuted }: Of
             : `${overdue.length} screens have been offline for over ${thresholdMinutes} minutes.`}
         </span>
       </div>
-      {overdue.map((d) => (
+      {/* The rest move up as these are dealt with; a whole building offline shouldn't push the page out of sight. */}
+      {overdue.slice(0, 3).map((d) => (
         <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 24 }}>
           <span style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</span>
           <button
             type="button"
             className="btn btn-ghost"
-            style={{ fontSize: 12, padding: '2px 8px', flexShrink: 0 }}
+            style={{ fontSize: 12, padding: '2px 8px', flexShrink: 0, color: 'inherit' }}
             title="Stop alerting for this screen until it comes back online and drops again"
             onClick={() => setDismissed((prev) => new Set([...prev, d.id]))}
           >
@@ -73,7 +74,7 @@ export function OfflineAlertBanner({ devices, thresholdMinutes, onSetMuted }: Of
           <button
             type="button"
             className="btn btn-ghost"
-            style={{ fontSize: 12, padding: '2px 8px', flexShrink: 0 }}
+            style={{ fontSize: 12, padding: '2px 8px', flexShrink: 0, color: 'inherit' }}
             title="Stop alerting for this screen entirely, until you unmute it in Settings"
             onClick={() => onSetMuted(d.id, true, d.name)}
           >
@@ -81,6 +82,7 @@ export function OfflineAlertBanner({ devices, thresholdMinutes, onSetMuted }: Of
           </button>
         </div>
       ))}
+      {overdue.length > 3 && <span style={{ paddingLeft: 24, fontSize: 13 }}>and {overdue.length - 3} more</span>}
     </div>
   );
 }

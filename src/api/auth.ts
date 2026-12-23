@@ -4,7 +4,7 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL as string | undefined;
 export const authGateEnabled = BASE_URL !== undefined;
 
-interface AuthStatus { authenticated: boolean; defaultPin?: boolean; name?: string }
+interface AuthStatus { authenticated: boolean; defaultPin?: boolean; name?: string; byline?: string }
 
 async function fetchAuthStatus(): Promise<AuthStatus> {
   try {
@@ -16,16 +16,24 @@ async function fetchAuthStatus(): Promise<AuthStatus> {
   }
 }
 
+let byline = '';
+
 export async function checkAuthStatus(): Promise<boolean> {
   if (!authGateEnabled) return true;
   const status = await fetchAuthStatus();
   if (status.name) document.title = status.name;
+  byline = status.byline ?? '';
   return status.authenticated;
 }
 
 /** This hub's own name (SIGNAGE_NAME), once checkAuthStatus has run — the app waits for that before showing anything. */
 export function hubName(): string {
   return document.title;
+}
+
+/** The small line under the name (SIGNAGE_BYLINE), or an empty string. */
+export function hubByline(): string {
+  return byline;
 }
 
 export async function login(pin: string): Promise<{ ok: boolean; error?: string }> {

@@ -83,6 +83,7 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
 
         <Section icon="calendar" title="Schedule">
           <IconRow icon="search" label="Search and filters">Find a schedule by group, screen, event or location. Tap one to open it.</IconRow>
+          <IconRow icon="clock" label="Display hours">Screens are black outside these hours, even if content is forced on. A booking that's still running keeps its own screen on.</IconRow>
           <IconRow icon="uploadCloud" label="Add content">Adds to the everyday rolling playlist that plays when nothing else overrides it.</IconRow>
           <IconRow icon="calendar" label="Schedule media">Schedules specific content for a date range — optionally only during a daily time window — replacing the rolling playlist for just that period.</IconRow>
           <IconRow icon="check" label="Select">Pick several schedules and add the same event to all of them at once.</IconRow>
@@ -90,9 +91,16 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
         </Section>
 
         <Section icon="grid" title="Rooms">
-          <IconRow icon="calendar" label="Live">While a room is booked in iVvy, its screens show its live playlist. The rest of the time they show their normal content.</IconRow>
-          <IconRow icon="image" label="Live playlist">What the room's screens show during a booking. Use Select to give several rooms the same one.</IconRow>
+          <IconRow icon="calendar" label="Live">While a room is booked in iVvy, its screens show the event's name and what the room is being used for. The rest of the time they show their normal content.</IconRow>
+          <IconRow icon="pencil" label="On the doors">Lists the bookings from iVvy. Press Edit to correct the wording on the door for one booking.</IconRow>
+          <IconRow icon="image" label="Live playlist">Optional: something to show during a booking instead of the event's name. Use Select to give several rooms the same one.</IconRow>
           <IconRow icon="pencil" label="Edit">Choose the room's screens, which iVvy spaces count as this room, and how early or late it stays live.</IconRow>
+        </Section>
+
+        <Section icon="layers" title="Scenes">
+          <IconRow icon="monitor" label="Show now">Puts the scene on every room in it until you stop it, even over a live booking.</IconRow>
+          <IconRow icon="calendar" label="Add schedule">Brings the scene on by itself, instead of everyday content. Live bookings still show their event name.</IconRow>
+          <IconRow icon="grid" label="Rooms without a screen">Can be set up in advance. The scene works on their screen as soon as one is connected.</IconRow>
         </Section>
 
         <Section icon="messageCircle" title="Announcements">

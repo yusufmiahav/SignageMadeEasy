@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type DevicePreview, type DiscoveredDevice } from '../api/client';
-import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomsData, SavedHubNetwork, ScheduleEvent, TapoScanResult, TflStationConfig, UpdateEvent } from '../api/types';
+import type { ActionEvent, AnnouncementSchedule, Backup, Device, DeviceStatus, DisplayHours, Folder, Group, LibraryItem, Location, PowerSchedule, Room, RoomsData, SavedHubNetwork, Scene, ScenesData, ScheduleEvent, TapoScanResult, TflStationConfig, UpdateEvent } from '../api/types';
 
 // One row of updateAllDevices' result breakdown — see UpdateResultsDialog.tsx.
 export interface UpdateResult {
@@ -21,8 +21,10 @@ export function useAppState() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [roomsData, setRoomsData] = useState<RoomsData>({
-    rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false },
+    rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false }, bookings: [],
   });
+  const [scenesData, setScenesData] = useState<ScenesData>({ scenes: [], activeId: null });
+  const [displayHours, setDisplayHoursState] = useState<DisplayHours | null>(null);
   // Defaults true (see hub/src/store.ts's getSafetyHold) — matches this project's
   // original always-on behavior until the initial load below overwrites it with the
   // hub's real value.
@@ -70,6 +72,7 @@ export function useAppState() {
   const refreshFolders = useCallback(async () => setFolders(await api.listFolders()), []);
   const refreshLocations = useCallback(async () => setLocations(await api.listLocations()), []);
   const refreshRooms = useCallback(async () => setRoomsData(await api.getRooms()), []);
+  const refreshScenes = useCallback(async () => setScenesData(await api.getScenes()), []);
   const refreshUpdateLog = useCallback(async () => setUpdateLog(await api.getUpdateLog()), []);
   const refreshActionLog = useCallback(async () => setActionLog(await api.getActionLog()), []);
 
@@ -115,6 +118,7 @@ export function useAppState() {
     setBlackoutAllActiveState(settings.blackoutAllActive);
     setTapoEmailState(settings.tapoEmail);
     setTapoConfiguredState(settings.tapoConfigured);
+    setDisplayHoursState(settings.displayHours);
   }, []);
 
   const setSafetyHold = useCallback(async (enabled: boolean) => {
@@ -175,11 +179,11 @@ export function useAppState() {
 
   useEffect(() => {
     (async () => {
-      await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices(), refreshSettings(), refreshFolders(), refreshLocations(), refreshRooms(), refreshUpdateLog(), refreshActionLog()]);
+      await Promise.all([refreshLibrary(), refreshGroups(), refreshDevices(), refreshSettings(), refreshFolders(), refreshLocations(), refreshRooms(), refreshScenes(), refreshUpdateLog(), refreshActionLog()]);
       api.getHubVersion().then((r) => setHubVersion(r.hubVersion)).catch(() => setHubVersion(null));
       setLoaded(true);
     })();
-  }, [refreshLibrary, refreshGroups, refreshDevices, refreshSettings, refreshFolders, refreshLocations, refreshRooms, refreshUpdateLog, refreshActionLog]);
+  }, [refreshLibrary, refreshGroups, refreshDevices, refreshSettings, refreshFolders, refreshLocations, refreshRooms, refreshScenes, refreshUpdateLog, refreshActionLog]);
 
   // Device online/offline status (and group-level forced/scheduled announcement
   // state) can change on their own with nobody touching the control app - a screen
@@ -201,9 +205,10 @@ export function useAppState() {
       void refreshFolders();
       void refreshLocations();
       void refreshRooms();
+      void refreshScenes();
     }, 4_000);
     return () => clearInterval(id);
-  }, [refreshDevices, refreshGroups, refreshLibrary, refreshFolders, refreshLocations, refreshRooms]);
+  }, [refreshDevices, refreshGroups, refreshLibrary, refreshFolders, refreshLocations, refreshRooms, refreshScenes]);
 
   // ---- Library ----
   const addImage = useCallback(async (file: File, onProgress?: (pct: number) => void) => {
@@ -655,6 +660,25 @@ export function useAppState() {
   const setIvvySpaceIgnored = useCallback((id: string, ignored: boolean) => changeRooms(() => api.setIvvySpaceIgnored(id, ignored)), [changeRooms]);
   const setRoomFeedUrl = useCallback((url: string | null) => changeRooms(() => api.setRoomFeedUrl(url), url ? 'Booking feed saved' : 'Booking feed removed'), [changeRooms]);
   const testRoomFeed = useCallback(() => api.testRoomFeed(), []);
+  const setBookingText = useCallback((key: string, title: string | null, subtitle: string | null) => changeRooms(() => api.setBookingText(key, title, subtitle), 'Door wording saved'), [changeRooms]);
+
+  // ---- Scenes and display hours ----
+  /** Resolves to whether it worked; a failure's reason is in the toast. */
+  const changeScenes = useCallback((change: () => Promise<unknown>, done?: string) => changeRooms(async () => {
+    try { await change(); } finally { await Promise.all([refreshScenes(), refreshActionLog()]).catch(() => {}); }
+  }, done), [changeRooms, refreshScenes, refreshActionLog]);
+  const addScene = useCallback(async (input: Omit<Scene, 'id'>): Promise<string | null> => {
+    let id: string | null = null;
+    await changeScenes(async () => { id = (await api.addScene(input)).id; }, `${input.name} added`);
+    return id;
+  }, [changeScenes]);
+  const updateScene = useCallback((id: string, changes: Partial<Omit<Scene, 'id'>>) => changeScenes(() => api.updateScene(id, changes)), [changeScenes]);
+  const deleteScene = useCallback((id: string) => changeScenes(() => api.deleteScene(id), 'Scene deleted'), [changeScenes]);
+  const setActiveScene = useCallback((scene: Scene | null) => changeScenes(() => api.setActiveScene(scene?.id ?? null), scene ? `${scene.name} is on` : 'Scene stopped'), [changeScenes]);
+  const setDisplayHours = useCallback((hours: DisplayHours) => changeRooms(async () => {
+    await api.setDisplayHours(hours);
+    setDisplayHoursState(hours);
+  }, hours.enabled ? `Screens on ${hours.start}–${hours.end}` : 'Display hours switched off'), [changeRooms]);
 
   const setDeviceLocation = useCallback(async (id: string, locationId: string | null) => {
     await api.setDeviceLocation(id, locationId);
@@ -1154,6 +1178,14 @@ export function useAppState() {
     setIvvySpaceIgnored,
     setRoomFeedUrl,
     testRoomFeed,
+    setBookingText,
+    scenesData,
+    addScene,
+    updateScene,
+    deleteScene,
+    setActiveScene,
+    displayHours,
+    setDisplayHours,
     renameDevice,
     moveDevice,
     setDeviceLocation,

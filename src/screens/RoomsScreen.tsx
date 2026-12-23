@@ -5,9 +5,9 @@ import { Menu } from '../components/Menu';
 import { TYPE_ICON, previewImageUrl } from '../components/libraryItemMeta';
 import { BatchConfirmDialog, type BatchConfirmDialogProps } from '../components/dialogs/BatchConfirmDialog';
 import { ForceContentDialog } from '../components/dialogs/ForceContentDialog';
-import { RoomDialog, RoomTimingDialog } from '../components/dialogs/RoomDialogs';
+import { BookingTextDialog, RoomDialog, RoomTimingDialog } from '../components/dialogs/RoomDialogs';
 import { forcedPlaylistLabel } from '../api/resolve';
-import { venueTime } from '../utils/venueTime';
+import { venueTime, venueWhen } from '../utils/venueTime';
 import type { DeviceView } from '../components/DeviceRow';
 import type { AppState } from '../hooks/useAppState';
 import type { LibraryItem, Room, RoomStatus } from '../api/types';
@@ -38,7 +38,7 @@ function initialView(): DeviceView {
 }
 
 export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScreenProps) {
-  const { roomsData: { rooms, spaces, feed }, devices, library, addRoom, updateRoom, deleteRoom, setIvvySpaceIgnored } = app;
+  const { roomsData: { rooms, spaces, feed, bookings }, devices, library, addRoom, updateRoom, deleteRoom, setIvvySpaceIgnored } = app;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setView] = useState<DeviceView>(initialView);
@@ -47,6 +47,8 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
   const [showIgnored, setShowIgnored] = useState(false);
+  const [bookingKey, setBookingKey] = useState<string | null>(null);
+  const booking = bookings.find((b) => b.key === bookingKey);
 
   useEffect(() => {
     try { localStorage.setItem(VIEW_KEY, view); } catch { /* storage unavailable */ }
@@ -95,7 +97,7 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
     const thumb = first && previewImageUrl(first);
     const screens = screensIn(room).length;
     const { status } = room;
-    const booking = [status.event, status.sessionName].filter(Boolean).join(' · ');
+    const booking = status.door ? [status.door.title, status.door.subtitle].filter(Boolean).join(' · ') : '';
     return (
       <div key={room.id} className={`device-row library-row view-${view}${selected.has(room.id) ? ' is-selected' : ''}`} data-room-id={room.id}>
         {selectMode && <input type="checkbox" className="device-row-check" aria-label={`Select ${room.name}`} checked={selected.has(room.id)} onChange={() => toggle(room.id)} />}
@@ -118,7 +120,7 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
           <div className="device-row-meta">
             {screens === 0 ? <span className="lib-unused">No screens</span> : <span>{screens} screen{screens === 1 ? '' : 's'}</span>}
             {room.livePlaylist.length === 0
-              ? <span className="lib-unused">No live playlist</span>
+              ? <span>Shows the event name when booked</span>
               : <span className="truncate">{forcedPlaylistLabel(room.livePlaylist, libraryById)}</span>}
             {status.live && booking && <span className="truncate" title={booking}>{booking}</span>}
           </div>
@@ -178,10 +180,34 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
         </section>
       )}
 
+      {bookings.length > 0 && (
+        <section className="group-section">
+          <div className="group-head"><div className="group-head-title"><h2>On the doors</h2><span className="group-head-count">Bookings from iVvy, now and next</span></div></div>
+          <div className="device-list">
+            {bookings.map((b) => (
+              <div key={b.key} className="device-row schedule-item-row" data-booking={b.key}>
+                <span className="booking-when">{venueWhen(b.startMs, b.endMs)}</span>
+                <div className="device-row-main">
+                  <div className="device-row-title">
+                    <button type="button" className="folder-open device-row-name" onClick={() => setBookingKey(b.key)}>{b.title ?? (b.event || 'No event name')}</button>
+                    {(b.title || b.subtitle) && <span className="tag tag-neutral">Edited</span>}
+                  </div>
+                  <div className="device-row-meta">
+                    <span className="truncate">{b.subtitle ?? (b.sessionName || 'Room name')}</span>
+                    <span className="truncate">{b.roomNames.join(', ')}</span>
+                  </div>
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" aria-label={`Edit wording for ${b.event}`} onClick={() => setBookingKey(b.key)}><Icon name="pencil" size={14} /> Edit</button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {rooms.length === 0 ? (
         <div className="empty-state">
           <Icon name="grid" size={30} />
-          <p className="text-muted" style={{ margin: 0 }}>No rooms yet. A room's screens show its live playlist while it's booked in iVvy.</p>
+          <p className="text-muted" style={{ margin: 0 }}>No rooms yet. A room's screens show the event's name while it's booked in iVvy.</p>
         </div>
       ) : (
         <>
@@ -193,7 +219,7 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
           </div>
           <div className="filter-bar">
             <div className="chip-group" role="radiogroup" aria-label="Show rooms">
-              {([['all', 'All'], ['live', 'Live now'], ['noPlaylist', 'No playlist'], ['noScreens', 'No screens']] as const).map(([value, label]) => (
+              {([['all', 'All'], ['live', 'Live now'], ['noPlaylist', 'Event name only'], ['noScreens', 'No screens']] as const).map(([value, label]) => (
                 <button key={value} type="button" role="radio" aria-checked={filter === value} className={`chip${filter === value ? ' is-active' : ''}`} onClick={() => setFilter(value)}>
                   {label} <span className="chip-count">{searched.filter((r) => inFilter(r, value)).length}</span>
                 </button>
@@ -259,6 +285,7 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
         </div>
       )}
 
+      {booking && <BookingTextDialog key={booking.key} app={app} booking={booking} onClose={() => setBookingKey(null)} />}
       {dialog?.type === 'add' && <RoomDialog app={app} onClose={() => setDialog(null)} />}
       {editing && <RoomDialog key={editing.id} app={app} room={editing} onClose={() => setDialog(null)} />}
       {dialog?.type === 'timing' && <RoomTimingDialog app={app} rooms={dialog.rooms} onClose={() => setDialog(null)} />}
@@ -268,11 +295,11 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
           copy={{
             title: dialog.rooms.length === 1 ? `Live playlist for ${dialog.rooms[0].name}` : `Live playlist for ${dialog.rooms.length} rooms`,
             intro: dialog.rooms.length === 1
-              ? "What this room's screens show while it's booked, in order, looping. The rest of the time they show their normal content."
-              : `Replaces the live playlist of ${dialog.rooms.map((r) => r.name).join(', ')}. Their screens show it while each room is booked.`,
-            clear: 'Clear (always show normal content)',
+              ? "While this room is booked its screens show the event's name. Choose something here to show it instead."
+              : `While booked, these rooms' screens show the event's name. Choose something here to show it instead: ${dialog.rooms.map((r) => r.name).join(', ')}.`,
+            clear: 'Clear (show the event name)',
             heading: 'Live playlist',
-            empty: "Nothing chosen, so a booking won't change what's on screen. Pick from your library below.",
+            empty: "Nothing chosen, so the event's name shows. Pick from your library below to show something else.",
           }}
           scopeLabel=""
           isGlobal={false}

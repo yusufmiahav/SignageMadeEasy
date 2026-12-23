@@ -3,6 +3,7 @@ import { AppShell, type Tab } from './components/layout/AppShell';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { RoomsScreen } from './screens/RoomsScreen';
+import { ScenesScreen } from './screens/ScenesScreen';
 import { ScreenLinkDialog } from './components/dialogs/ScreenLinkDialog';
 import { ScheduleScreen } from './screens/ScheduleScreen';
 import { AnnouncementsScreen } from './screens/AnnouncementsScreen';
@@ -16,7 +17,6 @@ import { AddAnnouncementDialog } from './components/dialogs/AddAnnouncementDialo
 import { AddNdiSourceDialog } from './components/dialogs/AddNdiSourceDialog';
 import { AddTflStatusDialog } from './components/dialogs/AddTflStatusDialog';
 import { AddTflArrivalsDialog } from './components/dialogs/AddTflArrivalsDialog';
-import { AnnouncementPickerDialog } from './components/dialogs/AnnouncementPickerDialog';
 import { ForceAnnouncementDialog } from './components/dialogs/ForceAnnouncementDialog';
 import { AddAnnouncementScheduleDialog } from './components/dialogs/AddAnnouncementScheduleDialog';
 import { MoveDeviceDialog } from './components/dialogs/MoveDeviceDialog';
@@ -50,7 +50,6 @@ type DialogState =
   | { type: 'addTflArrivals' }
   /** Reopens the corresponding Add dialog in edit mode for an existing item — see LibraryCard.tsx's "Edit options" button. */
   | { type: 'configureTfl'; item: LibraryItem }
-  | { type: 'announcementPicker'; device: Device }
   | { type: 'moveDevice'; device: Device }
   /** DeviceRow's "Pair second output" action — only shown for a dualOutputCapable, outputIndex-1 device with no outputIndex-2 sibling yet at the same IP. */
   | { type: 'pairSecondOutput'; device: Device }
@@ -145,10 +144,8 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onShowScreenLink={(device) => setDialog({ type: 'screenLink', device })}
             onMoveDevice={(device) => setDialog({ type: 'moveDevice', device })}
             onPairSecondOutput={(device) => setDialog({ type: 'pairSecondOutput', device })}
-            onPickAnnouncement={(device) => setDialog({ type: 'announcementPicker', device })}
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
             advancedDeviceInfo={uiSettings.advancedDeviceInfo}
-            hideAnnouncementRow={uiSettings.hideAnnouncementRow}
             scrollTarget={homeScrollTarget}
             onScrollTargetHandled={() => setHomeScrollTarget(null)}
           />
@@ -173,6 +170,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
         {tab === 'rooms' && (
           <RoomsScreen app={app} onPreviewContent={(item) => setDialog({ type: 'preview', item })} onOpenSettings={() => setTab('settings')} />
         )}
+        {tab === 'scenes' && <ScenesScreen app={app} />}
         {tab === 'announcements' && (
           <AnnouncementsScreen
             app={app}
@@ -188,8 +186,6 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onSetTheme={theme.setTheme}
             advancedDeviceInfo={uiSettings.advancedDeviceInfo}
             onSetAdvancedDeviceInfo={uiSettings.setAdvancedDeviceInfo}
-            hideAnnouncementRow={uiSettings.hideAnnouncementRow}
-            onSetHideAnnouncementRow={uiSettings.setHideAnnouncementRow}
             onOpenDevicePreview={(device) => setDialog({ type: 'previewDevice', device })}
             onOpenDeviceUpdate={(device) => setDialog({ type: 'updateDevice', device })}
             onOpenTapoPlug={(device) => setDialog({ type: 'tapoPlug', device })}
@@ -225,7 +221,6 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
       {dialog?.type === 'configureTfl' && dialog.item.type === 'tfl-arrivals' && (
         <AddTflArrivalsDialog app={app} editItem={dialog.item} onClose={closeDialog} />
       )}
-      {dialog?.type === 'announcementPicker' && <AnnouncementPickerDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'moveDevice' && <MoveDeviceDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'pairSecondOutput' && <PairSecondOutputDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'forceContent' && (

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { DialogShell } from './DialogShell';
 import type { AppState } from '../../hooks/useAppState';
-import type { Room } from '../../api/types';
+import { venueWhen } from '../../utils/venueTime';
+import type { Booking, Room } from '../../api/types';
 
 const MAX_MINUTES = 24 * 60;
 const minutes = (text: string) => {
@@ -30,6 +31,7 @@ export function RoomDialog({ app, room, onClose }: { app: AppState; room?: Room;
   const [name, setName] = useState(room?.name ?? '');
   const [lead, setLead] = useState(String(room?.leadMinutes ?? 0));
   const [trail, setTrail] = useState(String(room?.trailMinutes ?? 0));
+  const [doorLabel, setDoorLabel] = useState(room?.doorLabel ?? '');
   const [spaces, setSpaces] = useState(new Set(room?.spaces));
   const [screens, setScreens] = useState(new Set(devices.filter((d) => room && d.roomId === room.id).map((d) => d.id)));
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export function RoomDialog({ app, room, onClose }: { app: AppState; room?: Room;
   const save = async () => {
     if (problem || leadMinutes === null || trailMinutes === null) return;
     setBusy(true);
-    const fields = { name: name.trim(), leadMinutes, trailMinutes, spaces: [...spaces] };
+    const fields = { name: name.trim(), doorLabel: doorLabel.trim() || null, leadMinutes, trailMinutes, spaces: [...spaces] };
     let ok = room ? await updateRoom(room.id, fields) : await addRoom(fields);
     if (room) {
       for (const d of devices) {
@@ -66,6 +68,11 @@ export function RoomDialog({ app, room, onClose }: { app: AppState; room?: Room;
       <div className="field">
         <label htmlFor="room-name">Room name</label>
         <input className="input" id="room-name" value={name} autoFocus={!room} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="room-door">Second line on the door</label>
+        <input className="input" id="room-door" maxLength={200} placeholder={name.trim() || 'Room name'} value={doorLabel} onChange={(e) => setDoorLabel(e.target.value)} />
+        <span className="text-muted" style={{ fontSize: 12 }}>Only used when iVvy doesn't say what the room is being used for. Blank shows the room's name.</span>
       </div>
       <TimingFields lead={lead} trail={trail} onLead={setLead} onTrail={setTrail} />
       {room && (
@@ -92,7 +99,7 @@ export function RoomDialog({ app, room, onClose }: { app: AppState; room?: Room;
           </label>
         ))}
       </fieldset>
-      {!room && <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Once it's added you can choose its screens and live playlist.</p>}
+      {!room && <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Once it's added you can choose its screens.</p>}
       {problem && (name || room) && <div className="dialog-warning" role="alert">{problem}</div>}
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
@@ -128,6 +135,39 @@ export function RoomTimingDialog({ app, rooms, onClose }: { app: AppState; rooms
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy || leadMinutes === null || trailMinutes === null} onClick={() => void save()}>{busy ? 'Saving…' : `Set on ${word}`}</button>
+      </div>
+    </DialogShell>
+  );
+}
+
+/** Corrects what one booking puts on the door. */
+export function BookingTextDialog({ app, booking, onClose }: { app: AppState; booking: Booking; onClose: () => void }) {
+  const [title, setTitle] = useState(booking.title ?? '');
+  const [subtitle, setSubtitle] = useState(booking.subtitle ?? '');
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    const ok = await app.setBookingText(booking.key, title.trim() || null, subtitle.trim() || null);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <DialogShell title="Wording on the door" onClose={onClose}>
+      <p className="dialog-body" style={{ margin: 0 }}>{booking.roomNames.join(', ')} · {venueWhen(booking.startMs, booking.endMs)}</p>
+      <div className="field">
+        <label htmlFor="door-title">Event name</label>
+        <input className="input" id="door-title" maxLength={200} placeholder={booking.event} value={title} autoFocus onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="door-subtitle">Use of the room</label>
+        <input className="input" id="door-subtitle" maxLength={200} placeholder={booking.sessionName || 'Room name'} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
+      </div>
+      <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Leave a box blank to use the wording from iVvy, shown in grey. This only changes this booking, and doesn't change iVvy.</p>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </DialogShell>
   );

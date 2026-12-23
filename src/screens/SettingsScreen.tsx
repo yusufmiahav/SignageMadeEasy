@@ -15,8 +15,6 @@ interface SettingsScreenProps {
   onSetTheme: (theme: Theme) => void;
   advancedDeviceInfo: boolean;
   onSetAdvancedDeviceInfo: (value: boolean) => void;
-  hideAnnouncementRow: boolean;
-  onSetHideAnnouncementRow: (value: boolean) => void;
   onOpenDevicePreview: (device: Device) => void;
   onOpenDeviceUpdate: (device: Device) => void;
   onOpenTapoPlug: (device: Device) => void;
@@ -38,8 +36,6 @@ export function SettingsScreen({
   onSetTheme,
   advancedDeviceInfo,
   onSetAdvancedDeviceInfo,
-  hideAnnouncementRow,
-  onSetHideAnnouncementRow,
   onOpenDevicePreview,
   onOpenDeviceUpdate,
   onOpenTapoPlug,
@@ -534,29 +530,13 @@ export function SettingsScreen({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <span style={{ fontSize: 13 }}>
             Show advanced device info
-            <span className="text-muted" style={{ display: 'block', fontSize: 11 }}>Temperature, throttling, uptime, and disk space — off shows just IP and online/offline</span>
+            <span className="text-muted" style={{ display: 'block', fontSize: 11 }}>IP address, temperature, uptime and disk space. Off shows just what most people need.</span>
           </span>
           <label className="toggle">
             <input
               type="checkbox"
               checked={advancedDeviceInfo}
               onChange={(e) => onSetAdvancedDeviceInfo(e.target.checked)}
-            />
-            <span className="toggle-track">
-              <span className="toggle-dot" />
-            </span>
-          </label>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <span style={{ fontSize: 13 }}>
-            Show announcement row on each screen
-            <span className="text-muted" style={{ display: 'block', fontSize: 11 }}>The per-screen announcement picker and on/off toggle under each device card</span>
-          </span>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={!hideAnnouncementRow}
-              onChange={(e) => onSetHideAnnouncementRow(!e.target.checked)}
             />
             <span className="toggle-track">
               <span className="toggle-dot" />
@@ -1021,7 +1001,7 @@ export function SettingsScreen({
                   {actionLog.map((e) => (
                     <div key={e.id} style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '4px 0', borderTop: '1px solid var(--color-divider)', fontSize: 12 }}>
                       <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <strong>{e.targetName}</strong> ({e.scope === 'group' ? 'group' : 'screen'}) —{' '}
+                        <strong>{e.targetName}</strong> ({e.scope === 'device' ? 'screen' : e.scope}) —{' '}
                         {e.action === 'blackout' && 'Blackout'}
                         {e.action === 'clearBlackout' && 'Blackout cleared'}
                         {e.action === 'forceContent' && `Forced: ${e.detail}`}

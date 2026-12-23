@@ -1,12 +1,6 @@
-import type { Device, Group, LibraryItem, ScheduleEvent } from './types';
+import type { ActiveContent, Device, Group, LibraryItem, ScheduleEvent } from './types';
 
-export interface ActiveContent {
-  ids: string[];
-  /** "blackout" | "forced" | "room" | "event" | "default" */
-  kind: 'blackout' | 'forced' | 'room' | 'event' | 'default';
-  /** "Blackout" | "Forced" | "<room> live" | the event's name | "Default playlist" */
-  label: string;
-}
+export type { ActiveContent };
 
 function toISODate(d: Date): string {
   const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -23,36 +17,28 @@ function eventMatchesNow(e: ScheduleEvent, today: string, hhmm: string, dayOfWee
   return true;
 }
 
-// Mirrors hub/src/store.ts's liveRoomContent. Whether the room is live is the hub's
-// answer, not worked out again here: it needs the booking feed.
-function liveRoomContent(device: Device): ActiveContent | null {
-  const room = device.roomStatus;
-  if (!room?.live || room.livePlaylist.length === 0) return null;
-  return { ids: room.livePlaylist, kind: 'room', label: `${room.roomName} live` };
-}
-
 /**
+ * For a group as a whole. What each screen shows also depends on its room, the scenes and
+ * the display hours, which only the hub knows — see Device.showing.
+ *
  * Resolution order (highest priority first):
  * 1. blackout, if set — every screen in this group goes plain black, above
  *    even forced content (an emergency override).
  * 2. forcedPlaylist, if non-empty — that fixed sequence, shown until cleared
  *    (same per-item duration/looping behavior as defaultPlaylist).
- * 3. For a screen assigned to a room that's booked right now: that room's live
- *    playlist, if it has one (passed in as `room` — see liveRoomContent).
- * 4. An event whose date range includes today — that event's item set,
+ * 3. An event whose date range includes today — that event's item set,
  *    replacing the default playlist entirely for the range. If the event also has
  *    a startTime/endTime, it only applies during that daily window; outside it,
  *    the default playlist plays as usual (doesn't support crossing midnight).
- * 5. Otherwise the group's defaultPlaylist, looping.
+ * 4. Otherwise the group's defaultPlaylist, looping.
  */
-export function activeContentIds(group: Group, now: Date = new Date(), room: ActiveContent | null = null): ActiveContent {
+export function activeContentIds(group: Group, now: Date = new Date()): ActiveContent {
   if (group.blackout) {
     return { ids: [], kind: 'blackout', label: 'Blackout' };
   }
   if (group.forcedPlaylist.length > 0) {
     return { ids: group.forcedPlaylist, kind: 'forced', label: 'Forced' };
   }
-  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = group.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -75,6 +61,13 @@ export function forcedPlaylistLabel(ids: string[], libraryById: Map<string, Libr
   return `${items[0].name} +${items.length - 1} more`;
 }
 
+/** What's on a screen, in a few words. */
+export function showingLabel(showing: ActiveContent, libraryById: Map<string, LibraryItem>): string {
+  if (showing.door) return [showing.door.title, showing.door.subtitle].filter(Boolean).join(' · ');
+  if (showing.kind === 'blackout') return showing.label === 'Blackout' ? 'Black' : `Black (${showing.label.toLowerCase()})`;
+  return forcedPlaylistLabel(showing.ids, libraryById);
+}
+
 export function nowPlayingName(group: Group, libraryById: Map<string, LibraryItem>): string {
   return firstResolvedItem(group, libraryById)?.name ?? '—';
 }
@@ -94,9 +87,10 @@ export function nowPlayingItem(group: Group, libraryById: Map<string, LibraryIte
  * preview/thumbnail for that one card matches instead of showing the group's.
  */
 export function activeContentIdsForDeviceInGroup(device: Device, group: Group, now: Date = new Date()): ActiveContent {
+  if (device.showing) return device.showing;
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  return activeContentIds(group, now, liveRoomContent(device));
+  return activeContentIds(group, now);
 }
 
 function firstResolvedItemForDeviceInGroup(device: Device, group: Group, libraryById: Map<string, LibraryItem>): LibraryItem | undefined {
@@ -105,6 +99,7 @@ function firstResolvedItemForDeviceInGroup(device: Device, group: Group, library
 }
 
 export function nowPlayingNameForDeviceInGroup(device: Device, group: Group, libraryById: Map<string, LibraryItem>): string {
+  if (device.showing) return showingLabel(device.showing, libraryById);
   return firstResolvedItemForDeviceInGroup(device, group, libraryById)?.name ?? '—';
 }
 
@@ -120,10 +115,9 @@ export function nowPlayingItemForDeviceInGroup(device: Device, group: Group, lib
  * hub/src/store.ts's activeContentIdsForDevice).
  */
 export function activeContentIdsForDevice(device: Device, now: Date = new Date()): ActiveContent {
+  if (device.showing) return device.showing;
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  const room = liveRoomContent(device);
-  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = device.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -138,6 +132,7 @@ export function nowPlayingItemForDevice(device: Device, libraryById: Map<string,
 }
 
 export function nowPlayingNameForDevice(device: Device, libraryById: Map<string, LibraryItem>): string {
+  if (device.showing) return showingLabel(device.showing, libraryById);
   return nowPlayingItemForDevice(device, libraryById)?.name ?? '—';
 }
 

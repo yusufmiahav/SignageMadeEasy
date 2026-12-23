@@ -31,10 +31,8 @@ interface HomeScreenProps {
   onMoveDevice: (device: Device) => void;
   onShowScreenLink: (device: Device) => void;
   onPairSecondOutput: (device: Device) => void;
-  onPickAnnouncement: (device: Device) => void;
   onPreviewContent: (item: LibraryItem) => void;
   advancedDeviceInfo: boolean;
-  hideAnnouncementRow: boolean;
   /**
    * DOM id to scroll to on mount/change — `device-<id>` or `group-<id>`, set when
    * arriving here via the Search screen's "jump to it" action (see
@@ -97,10 +95,8 @@ export function HomeScreen({
   onMoveDevice,
   onShowScreenLink,
   onPairSecondOutput,
-  onPickAnnouncement,
   onPreviewContent,
   advancedDeviceInfo,
-  hideAnnouncementRow,
   scrollTarget,
   onScrollTargetHandled,
 }: HomeScreenProps) {
@@ -111,7 +107,7 @@ export function HomeScreen({
   }, [scrollTarget, onScrollTargetHandled]);
 
   const {
-    groups, devices, locations, library, renameDevice, flashDevice, restartDevice, removeDevice, toggleDeviceAnnouncement, setDeviceVideoQuality,
+    groups, devices, locations, library, renameDevice, flashDevice, restartDevice, removeDevice, setDeviceVideoQuality,
     setForcedPlaylist, setForcedAnnouncement, setGroupBlackout, reorderGroups, reorderDevices, setDeviceForcedPlaylist, setDeviceBlackout, clearUsbOverride,
     blackoutAllActive, blackoutAllScreens, moveDevices, removeDevices, identifyDevices, restartDevices,
     updateDevices, reprovisionDevices, powerCycleDevices, clearUsbOverrides, setVideoQualityForDevices, setDeviceIps, forceContentForDevices, blackoutForDevices,
@@ -135,6 +131,7 @@ export function HomeScreen({
   const [editingIps, setEditingIps] = useState<Device[] | null>(null);
   const [choosingRoom, setChoosingRoom] = useState<Device[] | null>(null);
   const { rooms } = app.roomsData;
+  const activeScene = app.scenesData.scenes.find((s) => s.id === app.scenesData.activeId);
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const hasSecondOutput = (device: Device) => devices.some((d) => d.ip === device.ip && d.outputIndex === 2);
@@ -214,7 +211,6 @@ export function HomeScreen({
               device={device}
               nowPlaying={group ? nowPlayingNameForDeviceInGroup(device, group, libraryById) : nowPlayingNameForDevice(device, libraryById)}
               nowPlayingItem={group ? nowPlayingItemForDeviceInGroup(device, group, libraryById) : nowPlayingItemForDevice(device, libraryById)}
-              announcement={device.announcementId ? libraryById.get(device.announcementId) : undefined}
               locations={locations}
               view={view}
               selectMode={selectMode}
@@ -233,13 +229,9 @@ export function HomeScreen({
               onPairSecondOutput={onPairSecondOutput}
               hasSecondOutput={hasSecondOutput(device)}
               onRemove={(id) => void removeDevice(id)}
-              onPickAnnouncement={onPickAnnouncement}
-              onToggleAnnouncement={toggleDeviceAnnouncement}
               onSetVideoQuality={setDeviceVideoQuality}
               onPreview={onPreviewContent}
               advancedInfo={advancedDeviceInfo}
-              hideAnnouncementRow={hideAnnouncementRow}
-              forcedContentName={device.forcedPlaylist.length > 0 ? forcedPlaylistLabel(device.forcedPlaylist, libraryById) : undefined}
               onForceContent={onForceContentForDevice}
               onForceAnnouncement={onForceAnnouncementForDevice}
               onOpenBlackout={onOpenBlackoutForDevice}
@@ -311,16 +303,18 @@ export function HomeScreen({
     );
   };
 
-  const renderStandalone = (list: Device[], title: string) => {
+  const renderStandalone = (list: Device[], title: string | null) => {
     if (list.length === 0 || (narrowed && !list.some(matches))) return null;
     return (
       <section className="group-section">
-        <div className="group-head">
-          <div className="group-head-title">
-            <h3>{title}</h3>
-            <span className="group-head-count">{list.filter((d) => d.status === 'online').length}/{list.length} online</span>
+        {title && (
+          <div className="group-head">
+            <div className="group-head-title">
+              <h3>{title}</h3>
+              <span className="group-head-count">{list.filter((d) => d.status === 'online').length}/{list.length} online</span>
+            </div>
           </div>
-        </div>
+        )}
         {renderRows(list)}
       </section>
     );
@@ -472,13 +466,21 @@ export function HomeScreen({
         </div>
       )}
 
+      {activeScene && (
+        <div className="scene-banner" role="status">
+          <Icon name="layers" size={18} />
+          <div style={{ flex: 1 }}><strong>{activeScene.name}</strong> is on, over everyday content and bookings.</div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void app.setActiveScene(null)}>Stop scene</button>
+        </div>
+      )}
+
       {!isEmpty && (
         <div className="home-search">
           <Icon name="search" size={16} />
           <input
             type="search"
             className="input"
-            placeholder="Search screens, rooms, groups or IPs"
+            placeholder="Search screens or rooms"
             aria-label="Search screens"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -576,7 +578,7 @@ export function HomeScreen({
             );
           })}
           {groups.filter((g) => isUnfiled(g.locationId)).map((group, _i, arr) => renderGroupSection(group, arr))}
-          {renderStandalone(devices.filter((d) => !d.groupId && isUnfiled(d.locationId)), 'Screens without a group or location')}
+          {renderStandalone(devices.filter((d) => !d.groupId && isUnfiled(d.locationId)), groups.length + locations.length > 0 ? 'Other screens' : null)}
         </>
       )}
 

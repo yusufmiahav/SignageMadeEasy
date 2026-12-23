@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 
 const ADVANCED_DEVICE_INFO_KEY = 'signagemadeeasy.advancedDeviceInfo';
-const HIDE_ANNOUNCEMENT_ROW_KEY = 'signagemadeeasy.hideAnnouncementRow';
 
 function initialBool(key: string): boolean {
   try {
@@ -35,6 +34,5 @@ function useStoredBool(key: string): [boolean, (next: boolean) => void] {
  */
 export function useUiSettings() {
   const [advancedDeviceInfo, setAdvancedDeviceInfo] = useStoredBool(ADVANCED_DEVICE_INFO_KEY);
-  const [hideAnnouncementRow, setHideAnnouncementRow] = useStoredBool(HIDE_ANNOUNCEMENT_ROW_KEY);
-  return { advancedDeviceInfo, setAdvancedDeviceInfo, hideAnnouncementRow, setHideAnnouncementRow };
+  return { advancedDeviceInfo, setAdvancedDeviceInfo };
 }

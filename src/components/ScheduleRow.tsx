@@ -41,7 +41,8 @@ export function ScheduleRow({ target, view, libraryById, selectMode, selected, o
         >
           {!thumb && (playing
             ? <Icon name={TYPE_ICON[playing.type]} size={view === 'tiles' ? 28 : 18} />
-            : <span className="device-row-thumb-label">{target.active.kind === 'blackout' ? 'Blackout' : 'Empty'}</span>)}
+            : target.active.door ? <span className="door-thumb">{target.active.door.title}</span>
+              : <span className="device-row-thumb-label">{target.active.kind === 'blackout' ? 'Black' : 'Empty'}</span>)}
         </button>
       )}
 

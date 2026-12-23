@@ -39,7 +39,8 @@ export function ScheduleEditor({ target, libraryById, actions, onBack }: Schedul
   const everyday = resolve(target.defaultPlaylist);
   const [playing, ...alsoPlaying] = resolve(target.active.ids);
   const thumb = playing && previewImageUrl(playing);
-  const overridden = target.active.kind === 'forced' || target.active.kind === 'blackout';
+  const outsideHours = target.active.label === 'Outside display hours';
+  const overridden = target.active.kind === 'forced' || (target.active.kind === 'blackout' && !outsideHours);
 
   const today = todayISO();
   const ended = target.events.filter((e) => eventTiming(e).state === 'ended');
@@ -81,11 +82,13 @@ export function ScheduleEditor({ target, libraryById, actions, onBack }: Schedul
         <div className="device-row-main">
           <div className="device-row-meta"><span>Showing now{target.kind === 'group' ? ` on ${target.screenCount} screen${target.screenCount === 1 ? '' : 's'}` : ''}</span></div>
           <div className="device-row-title">
-            <span className="device-row-name">{playing ? playing.name : target.active.kind === 'blackout' ? 'Black screen' : 'Nothing'}{alsoPlaying.length > 0 ? ` +${alsoPlaying.length} more` : ''}</span>
+            <span className="device-row-name">{playing ? playing.name : target.active.door ? target.active.door.title : target.active.kind === 'blackout' ? 'Black screen' : 'Nothing'}{alsoPlaying.length > 0 ? ` +${alsoPlaying.length} more` : ''}</span>
             <ActiveTag active={target.active} />
           </div>
-          {target.active.kind === 'room' && <p className="schedule-note">This room is booked, so its live playlist is showing. The schedule carries on when the booking ends.</p>}
-          {overridden && <p className="schedule-note">This schedule is on hold. It carries on when you end the {target.active.kind === 'forced' ? 'override' : 'blackout'} on Home.</p>}
+          {target.active.kind === 'room' && <p className="schedule-note">This room is booked, so its door shows the booking. The schedule carries on when the booking ends.</p>}
+          {outsideHours && <p className="schedule-note">It's outside the display hours set on the Schedule page.</p>}
+          {target.active.kind === 'scene' && <p className="schedule-note">A scheduled scene is on. This schedule carries on when it ends.</p>}
+          {overridden && <p className="schedule-note">This schedule is on hold. It carries on when you end the {target.active.kind === 'forced' ? 'override or scene' : 'blackout'} on Home.</p>}
         </div>
       </div>
 

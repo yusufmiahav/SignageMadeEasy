@@ -27,7 +27,6 @@ export interface DeviceRowProps {
   device: Device;
   nowPlaying: string;
   nowPlayingItem: LibraryItem | undefined;
-  announcement: LibraryItem | undefined;
   locations: Location[];
   /** Rows (default), Tiles (big thumbnails in a grid) or Compact (one dense line, no thumbnail). */
   view: DeviceView;
@@ -51,13 +50,9 @@ export interface DeviceRowProps {
   onPairSecondOutput: (device: Device) => void;
   hasSecondOutput: boolean;
   onRemove: (id: string) => void;
-  onPickAnnouncement: (device: Device) => void;
-  onToggleAnnouncement: (id: string) => void;
   onSetVideoQuality: (id: string, videoQuality: 'auto' | 'full') => void;
   onPreview: (item: LibraryItem) => void;
   advancedInfo: boolean;
-  hideAnnouncementRow: boolean;
-  forcedContentName?: string;
   onForceContent: (deviceId: string) => void;
   onForceAnnouncement: (deviceId: string) => void;
   onOpenBlackout: (deviceId: string) => void;
@@ -74,10 +69,10 @@ export interface DeviceRowProps {
  */
 export function DeviceRow(props: DeviceRowProps) {
   const {
-    device, nowPlaying, nowPlayingItem, announcement, locations, view, selectMode, selected, onToggleSelect,
+    device, nowPlaying, nowPlayingItem, locations, view, selectMode, selected, onToggleSelect,
     canMoveUp, canMoveDown, onMoveUp, onMoveDown, onRename, onFlash, onRestart, onShowLink, onChooseRoom, onMove,
-    onPairSecondOutput, hasSecondOutput, onRemove, onPickAnnouncement, onToggleAnnouncement, onSetVideoQuality,
-    onPreview, advancedInfo, hideAnnouncementRow, forcedContentName, onForceContent, onForceAnnouncement,
+    onPairSecondOutput, hasSecondOutput, onRemove, onSetVideoQuality,
+    onPreview, advancedInfo, onForceContent, onForceAnnouncement,
     onOpenBlackout, onStopForcedContent, onStopBlackout, onClearUsbOverride,
   } = props;
   const [editing, setEditing] = useState(false);
@@ -89,6 +84,7 @@ export function DeviceRow(props: DeviceRowProps) {
   // An Android signboard or TV just showing a web page: nothing on it to blink or restart.
   const isBrowser = device.kind === 'browser';
   const isOverridden = device.forcedPlaylist.length > 0;
+  const { showing } = device;
 
   const save = () => {
     if (skipSave.current) { skipSave.current = false; return; }
@@ -103,7 +99,7 @@ export function DeviceRow(props: DeviceRowProps) {
     nowPlayingItem ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: () => onPreview(nowPlayingItem) } : null,
     { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); skipSave.current = false; setEditing(true); } },
     { label: 'Change group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
-    onChooseRoom ? { label: device.roomStatus ? `Room: ${device.roomStatus.roomName}…` : 'Choose room…', icon: 'grid', hint: 'Shows the room\'s live playlist while it\'s booked', onSelect: () => onChooseRoom(device) } : null,
+    onChooseRoom ? { label: device.roomStatus ? `Room: ${device.roomStatus.roomName}…` : 'Choose room…', icon: 'grid', hint: 'Shows the event\'s name while the room is booked', onSelect: () => onChooseRoom(device) } : null,
     'divider',
     { heading: 'Override this screen' },
     isOverridden
@@ -111,10 +107,6 @@ export function DeviceRow(props: DeviceRowProps) {
       : { label: 'Show content…', icon: 'monitor', onSelect: () => onForceContent(device.id) },
     isOverridden ? { label: 'Stop override', icon: 'x', onSelect: () => onStopForcedContent(device.id) } : null,
     !device.groupId ? { label: 'Show announcement…', icon: 'messageCircle', onSelect: () => onForceAnnouncement(device.id) } : null,
-    !hideAnnouncementRow ? { label: announcement ? `Announcement: ${announcement.name}…` : 'Choose announcement…', icon: 'messageCircle', onSelect: () => onPickAnnouncement(device) } : null,
-    !hideAnnouncementRow && device.announcementId
-      ? { label: device.announcementOn ? 'Hide announcement' : 'Show chosen announcement', icon: 'messageCircle', onSelect: () => onToggleAnnouncement(device.id) }
-      : null,
     device.blackout
       ? { label: 'End blackout', icon: 'moon', onSelect: () => onStopBlackout(device.id) }
       : { label: 'Blackout…', icon: 'moon', danger: true, onSelect: () => onOpenBlackout(device.id) },
@@ -151,7 +143,8 @@ export function DeviceRow(props: DeviceRowProps) {
         onClick={() => nowPlayingItem && onPreview(nowPlayingItem)}
       >
         {device.blackout && <span className="device-row-thumb-label">Blackout</span>}
-        {!thumb && !device.blackout && <Icon name="monitor" size={view === 'tiles' ? 28 : 16} />}
+        {showing?.door && <span className="door-thumb">{showing.door.title}</span>}
+        {!thumb && !device.blackout && !showing?.door && <Icon name="monitor" size={view === 'tiles' ? 28 : 16} />}
         {view === 'tiles' && (
           <span className={`device-row-thumb-status ${isOnline ? 'is-online' : 'is-offline'}`}>{isOnline ? 'Online' : 'Offline'}</span>
         )}
@@ -171,10 +164,11 @@ export function DeviceRow(props: DeviceRowProps) {
               onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { skipSave.current = true; setEditing(false); } }}
             />
           ) : (
-            <span className="device-row-name">{device.name}</span>
+            <button type="button" className="folder-open device-row-name" title="Show content on this screen" onClick={() => onForceContent(device.id)}>{device.name}</button>
           )}
           {device.blackout && <span className="tag tag-warning">Blackout</span>}
-          {isOverridden && <span className="tag tag-accent" title={forcedContentName}>Override</span>}
+          {isOverridden && <span className="tag tag-accent">Override</span>}
+          {!isOverridden && showing && (showing.kind === 'forced' || showing.kind === 'scene') && !device.groupId && <span className="tag tag-accent">Scene: {showing.label}</span>}
           {device.usbOverrideActive && <span className="tag tag-accent">USB</span>}
           {device.roomStatus?.live && device.roomStatus.liveUntil !== null && (
             <span className="tag tag-accent" title={device.roomStatus.event ?? undefined}>Live until {venueTime(device.roomStatus.liveUntil)}</span>
@@ -184,9 +178,9 @@ export function DeviceRow(props: DeviceRowProps) {
         </div>
         <div className="device-row-meta">
           <span className={isOnline ? 'is-online' : 'is-offline'}>{isOnline ? 'Online' : 'Offline'}</span>
-          <span>{device.ip || 'Link not opened yet'}{device.outputIndex === 2 ? ' · out 2' : ''}</span>
-          <span className="truncate" title={nowPlaying}>▶ {isOverridden ? forcedContentName : (nowPlayingItem?.name ?? nowPlaying)}</span>
-          {device.roomStatus && <span>{device.roomStatus.roomName}</span>}
+          {!device.ip ? <span>Link not opened yet</span> : advancedInfo && <span>{device.ip}{device.outputIndex === 2 ? ' · out 2' : ''}</span>}
+          <span className="truncate" title={nowPlaying}>▶ {nowPlaying}</span>
+          {device.roomStatus && device.roomStatus.roomName !== device.name && <span>{device.roomStatus.roomName}</span>}
           {!device.groupId && locationName(device.locationId) && <span>{locationName(device.locationId)}</span>}
           {advancedInfo && device.tempC != null && (
             <span className={isCurrentlyThrottled(device.throttled) ? 'is-offline' : undefined}>

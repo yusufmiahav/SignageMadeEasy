@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/icons/Icon';
 import { Menu } from '../components/Menu';
+import { DisplayHoursCard } from '../components/DisplayHoursCard';
 import { ScheduleEditor } from '../components/ScheduleEditor';
 import { ScheduleRow } from '../components/ScheduleRow';
 import { AddContentDialog } from '../components/dialogs/AddContentDialog';
@@ -177,6 +178,7 @@ export function ScheduleScreen({ app, onPreviewContent }: ScheduleScreenProps) {
   return (
     <div className="home schedule">
       <div className="page-head"><h1>Schedule</h1></div>
+      {app.displayHours && <DisplayHoursCard key={JSON.stringify(app.displayHours)} hours={app.displayHours} onSave={app.setDisplayHours} />}
 
       {targets.length > 0 && (
         <>

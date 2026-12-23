@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { hubName, login } from '../api/auth';
+import { hubByline, hubName, login } from '../api/auth';
 
 interface LoginScreenProps {
   onSuccess: () => void;
@@ -23,7 +23,10 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
   return (
     <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="card" style={{ maxWidth: 320, width: '100%', gap: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 18 }}>{hubName()}</h1>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 18 }}>{hubName()}</h1>
+          {hubByline() && <small className="nav-byline">{hubByline()}</small>}
+        </div>
         <p className="text-muted" style={{ margin: 0, fontSize: 13 }}>Enter the PIN to manage this hub.</p>
         <div className="field">
           <label htmlFor="hub-pin">PIN</label>

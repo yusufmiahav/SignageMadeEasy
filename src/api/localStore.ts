@@ -889,7 +889,7 @@ class LocalStoreClient implements SignageApiClient {
 
   // ---- Rooms / browser-only screens ----
   async getRooms(): Promise<RoomsData> {
-    return { rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false } };
+    return { rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false }, bookings: [] };
   }
   async pairBrowserScreen() { return needsHub(); }
   async getScreenLink() { return needsHub(); }
@@ -900,16 +900,24 @@ class LocalStoreClient implements SignageApiClient {
   async setIvvySpaceIgnored() { return needsHub(); }
   async setRoomFeedUrl() { return needsHub(); }
   async testRoomFeed() { return needsHub(); }
+  async setBookingText() { return needsHub(); }
+  async getScenes() { return { scenes: [], activeId: null }; }
+  async addScene() { return needsHub(); }
+  async updateScene() { return needsHub(); }
+  async deleteScene() { return needsHub(); }
+  async setActiveScene() { return needsHub(); }
+  async setDisplayHours() { return needsHub(); }
 
   // ---- Settings ----
   async getSettings(): Promise<{
     safetyHold: boolean; savedHubNetworks: SavedHubNetwork[]; offlineAlertMinutes: number; blackoutAllActive: boolean;
-    tapoEmail: string | null; tapoConfigured: boolean;
+    tapoEmail: string | null; tapoConfigured: boolean; displayHours: null;
   }> {
     const settings = loadSettings();
     return {
       ...settings, blackoutAllActive: settings.blackoutAllSnapshot != null,
       tapoConfigured: !!(settings.tapoEmail && settings.tapoPassword),
+      displayHours: null,
     };
   }
 

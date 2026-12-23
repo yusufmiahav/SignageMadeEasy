@@ -245,6 +245,17 @@ export interface Device {
   roomId: string | null;
   /** Worked out fresh from the booking feed every time this device is read, never stored; null when roomId is null. */
   roomStatus: RoomStatus | null;
+  /** What the hub says this screen is showing now. Missing in standalone mode. */
+  showing?: ActiveContent;
+}
+
+export interface ActiveContent {
+  ids: string[];
+  kind: 'blackout' | 'forced' | 'room' | 'scene' | 'event' | 'default';
+  /** "Blackout" | "Forced" | the scene's name | "<room> live" | the event's name | "Default playlist" */
+  label: string;
+  /** Set instead of ids when the screen shows a booking's name. */
+  door?: DoorText;
 }
 
 /** Whether a room is booked right now, per the iVvy feed — see ivvyFeed.ts. Booked, not occupied: the feed can't tell the difference. */
@@ -259,7 +270,43 @@ export interface RoomStatus {
   liveUntil: number | null;
   /** Mirrors Room.livePlaylist, so the control app can work out what a screen is showing from the device alone. */
   livePlaylist: string[];
+  /** What the door says while live, unless livePlaylist is set. Null while not live. */
+  door: DoorText | null;
 }
+
+/** The words on a booked room's screen: the event, and under it what the room is being used for. */
+export interface DoorText { title: string; subtitle: string }
+
+/** A booking still to finish — see hub/src/types.ts's copy. */
+export interface Booking {
+  key: string;
+  roomNames: string[];
+  startMs: number;
+  endMs: number;
+  /** iVvy's own wording. */
+  event: string;
+  sessionName: string;
+  /** Typed-in corrections; null means iVvy's wording is used. */
+  title: string | null;
+  subtitle: string | null;
+}
+
+/** When a scene comes on by itself. Same date, time and weekday rules as ScheduleEvent. */
+export type SceneSchedule = Omit<ScheduleEvent, 'name' | 'libIds'>;
+
+/** A saved set of content for many screens at once. */
+export interface Scene {
+  id: string;
+  name: string;
+  /** Library ids by "room:<id>" or "device:<id>" — see hub/src/types.ts's copy. */
+  content: Record<string, string[]>;
+  schedules: SceneSchedule[];
+}
+
+export interface ScenesData { scenes: Scene[]; activeId: string | null }
+
+/** Screens are black outside these times, unless their room is booked. */
+export interface DisplayHours { enabled: boolean; start: string; end: string }
 
 export interface Room {
   id: string;
@@ -271,6 +318,8 @@ export interface Room {
   /** Go live this long before a session starts / stay live this long after it ends. */
   leadMinutes: number;
   trailMinutes: number;
+  /** Shown under the event name when iVvy doesn't say what the room is used for. Null: the room's name. */
+  doorLabel: string | null;
 }
 
 /** A bookable space as iVvy names it. */
@@ -299,6 +348,7 @@ export interface RoomsData {
   rooms: (Room & { status: RoomStatus })[];
   spaces: IvvySpace[];
   feed: RoomFeedStatus;
+  bookings: Booking[];
 }
 
 /** One of today's bookings, as listed by Settings' "Test" button. */
@@ -335,7 +385,7 @@ export interface UpdateEvent {
 /** One entry in the Settings screen's action history — see SignageApiClient.getActionLog. */
 export interface ActionEvent {
   id: string;
-  scope: 'group' | 'device';
+  scope: 'group' | 'device' | 'scene';
   targetId: string;
   /** Snapshot of the group/device's name at the time this event was logged — stays readable even if it's later renamed or removed. */
   targetName: string;

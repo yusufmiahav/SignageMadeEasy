@@ -4,6 +4,7 @@ import { Icon } from '../icons/Icon';
 import { FolderTreeList } from '../FolderTreeList';
 import { PlaylistRow } from '../PlaylistRow';
 import { PreviewContent } from '../PreviewContent';
+import { outsideDisplayHours } from '../../utils/venueTime';
 import type { AppState } from '../../hooks/useAppState';
 import type { LibraryItem } from '../../api/types';
 
@@ -86,6 +87,12 @@ export function ForceContentDialog({ app, scopeLabel, isGlobal, currentIds, copy
       <p className="dialog-body" style={{ margin: 0 }}>
         {copy?.intro ?? `Stops the rolling schedule on ${scopeLabel} and plays this fixed sequence — in order, looping — until you turn it off. Add more than one item to force a playlist instead of just one piece of content.`}
       </p>
+      {!copy && outsideDisplayHours(app.displayHours) && (
+        <div className="dialog-warning">
+          <Icon name="clock" size={16} />
+          <span>It's outside the display hours ({app.displayHours!.start}–{app.displayHours!.end}), so this won't show until {app.displayHours!.start}. You can change or switch off the hours on the Schedule page.</span>
+        </div>
+      )}
       {isGlobal && selected.length > 0 && (
         <div className="dialog-warning">
           <Icon name="alertTriangle" size={16} />
