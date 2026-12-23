@@ -14,6 +14,13 @@ body { font-family: system-ui, Roboto, sans-serif; color: #fff; -webkit-user-sel
 #stage img, #stage video { width: 100%; height: 100%; object-fit: contain; }
 #stage .message { font-size: 26px; opacity: 0.6; text-align: center; padding: 0 5vw; }
 
+/* A booked room: the event's name, and what the room is used for. fitDoor sets the sizes. */
+.door { width: 100%; height: 100%; background: #fff; color: #1a1a1a; font-weight: 700; line-height: 1.2; text-align: center; }
+.door-title, .door-subtitle { display: flex; align-items: center; justify-content: center; margin: 0 6vw; overflow: hidden; }
+.door-title { height: 58vh; margin-top: 8vh; }
+.door-subtitle { height: 22vh; margin-top: 2vh; }
+.door-title > div, .door-subtitle > div { width: 100%; overflow-wrap: normal; }
+
 /* Same look as pi-player's ticker. */
 #ticker { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: #000; overflow: hidden; display: flex; align-items: center; }
 #ticker-text { white-space: nowrap; font-size: 22px; font-weight: 600; padding-left: 100%; animation: ticker-scroll 18s linear infinite; will-change: transform; }

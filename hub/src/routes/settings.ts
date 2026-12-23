@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as store from '../store.js';
 import * as tapo from '../tapo.js';
 import { DATA_DIR } from '../db.js';
+import { isTime } from '../scheduleEventInput.js';
 import { localSubnets, subnetHintFromHost } from './scan.js';
 
 export const settingsRouter = Router();
@@ -15,6 +16,7 @@ settingsRouter.get('/', (_req, res) => {
     savedHubNetworks: store.listSavedHubNetworks(),
     offlineAlertMinutes: store.getOfflineAlertMinutes(),
     blackoutAllActive: store.isBlackoutAllActive(),
+    displayHours: store.getDisplayHours(),
     // The password itself is never sent back here — tapoEmail (shown so Settings can
     // display which account is configured) plus this one boolean is all the control
     // app ever needs to know, same write-only-secret pattern as the hub's own PIN.
@@ -31,7 +33,14 @@ settingsRouter.get('/action-log', (_req, res) => {
 });
 
 settingsRouter.patch('/', (req, res) => {
-  const { safetyHold, offlineAlertMinutes, tapoEmail, tapoPassword } = req.body ?? {};
+  const { safetyHold, offlineAlertMinutes, tapoEmail, tapoPassword, displayHours } = req.body ?? {};
+  if (displayHours !== undefined) {
+    const { enabled, start, end } = displayHours ?? {};
+    if (typeof enabled !== 'boolean' || !isTime(start) || !isTime(end) || start === end) {
+      return res.status(400).json({ error: 'Display hours need a different start and end time' });
+    }
+    store.setDisplayHours({ enabled, start, end });
+  }
   if (safetyHold !== undefined) {
     if (typeof safetyHold !== 'boolean') return res.status(400).json({ error: 'safetyHold must be a boolean' });
     store.setSafetyHold(safetyHold);

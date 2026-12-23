@@ -16,6 +16,7 @@ import { tflRouter } from './routes/tfl.js';
 import { foldersRouter } from './routes/folders.js';
 import { locationsRouter } from './routes/locations.js';
 import { roomsRouter } from './routes/rooms.js';
+import { scenesRouter } from './routes/scenes.js';
 import { browserPlayerRouter } from './routes/browserPlayer.js';
 import { requireAuth } from './auth.js';
 import { HUB_VERSION } from './version.js';
@@ -98,6 +99,7 @@ export function createApp() {
   app.use('/api/folders', requireAuth, foldersRouter);
   app.use('/api/locations', requireAuth, locationsRouter);
   app.use('/api/rooms', requireAuth, roomsRouter);
+  app.use('/api/scenes', requireAuth, scenesRouter);
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
 

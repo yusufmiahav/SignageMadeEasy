@@ -1,6 +1,6 @@
 /* oxlint-disable no-unused-vars -- `catch {` without a name is newer than ES2017 */
 // Player for screens that are only a web browser — IAdea signboards, Android boxes, smart
-// TVs. Shows images, videos and the announcement ticker; there's no local agent here to
+// TVs. Shows images, videos, booked events' names and the announcement ticker; there's no local agent here to
 // render the rest (PDF, NDI, clock, TfL).
 //
 // Has to run in Chrome 68, over plain HTTP. So: ES2017 syntax only (no ?. or ??, no bare
@@ -112,7 +112,7 @@
     if (warming) return;
     warming = true;
     try {
-      const wanted = items.map((item) => item.url);
+      const wanted = items.filter((item) => item.url).map((item) => item.url);
       const now = Date.now();
       // Kept for a while after leaving the playlist: a live room swaps between the same
       // two playlists several times a day.
@@ -189,11 +189,43 @@
     stage.appendChild(message);
   }
 
+  function showBooking(item) {
+    const door = document.createElement('div');
+    door.className = 'door';
+    for (const part of ['title', 'subtitle']) {
+      const box = document.createElement('div');
+      const words = document.createElement('div');
+      box.className = 'door-' + part;
+      words.textContent = item[part] || '';
+      box.appendChild(words);
+      door.appendChild(box);
+    }
+    stage.appendChild(door);
+    fitDoor();
+  }
+
+  /** Each line as large as fits its part of the screen, up to a limit that keeps short names in proportion. */
+  function fitDoor() {
+    const door = stage.querySelector('.door');
+    if (!door) return;
+    const limits = [0.15, 0.1];
+    for (let i = 0; i < door.children.length; i++) {
+      const box = door.children[i];
+      const words = box.firstChild;
+      let size = Math.round(window.innerHeight * limits[i]);
+      do {
+        words.style.fontSize = size + 'px';
+        size = Math.floor(size * 0.95);
+      } while (size > 12 && (words.offsetHeight > box.clientHeight || words.scrollWidth > box.clientWidth));
+    }
+  }
+
   async function play(nextIndex) {
     clearStage();
     const mine = generation;
     index = nextIndex % items.length;
     const item = items[index];
+    if (item.type === 'booking') return showBooking(item);
     const next = () => { if (mine === generation) play(index + 1); };
     const nextAfter = (seconds) => {
       if (mine !== generation) return;
@@ -257,9 +289,9 @@
     const text = state.announcement.text || '';
     if (tickerText.textContent !== text) tickerText.textContent = text;
 
-    const playable = state.items.filter((item) => (item.type === 'image' || item.type === 'video') && item.url);
+    const playable = state.items.filter((item) => item.type === 'booking' || ((item.type === 'image' || item.type === 'video') && item.url));
     items = playable; // picks up a new duration or re-encoded file without interrupting
-    const key = state.kind + ':' + state.items.length + ':' + playable.map((item) => item.id).join(',');
+    const key = state.kind + ':' + state.items.length + ':' + playable.map((item) => (item.type === 'booking' ? JSON.stringify([item.title, item.subtitle]) : item.id)).join(',');
     if (key === playlistKey) return;
     playlistKey = key;
 
@@ -337,6 +369,7 @@
       .catch(() => {});
   }
 
+  window.addEventListener('resize', fitDoor);
   window.playerStarted = true;
   pollForever();
   setTimeout(refreshPage, 30 * 1000);

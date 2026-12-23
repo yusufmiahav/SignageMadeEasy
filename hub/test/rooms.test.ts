@@ -20,6 +20,8 @@ const roomNamed = (name: string) => store.listRooms().find((r) => r.name === nam
 const liveRooms = () => store.listRooms().filter((r) => store.roomStatusFor(r).live).map((r) => r.name).sort();
 const image = (name: string) => store.addLibraryItem({ name, type: 'image' } as Parameters<typeof store.addLibraryItem>[0]).id;
 
+// Off throughout, or every other test would depend on the time of day it's run at.
+store.setDisplayHours({ enabled: false, start: '07:00', end: '19:00' });
 const seeded = store.exportBackup();
 beforeEach(() => {
   store.restoreBackup(structuredClone(seeded));
@@ -72,7 +74,7 @@ test('priority: blackout, forced, group blackout, group forced, room, event, def
 
   assert.deepEqual(shown(), ['event', ev], 'not live');
   roomStatus.setSessionsForTest([session('Abbey Room')]);
-  assert.deepEqual(shown(), ['event', ev], 'live, but no playlist chosen');
+  assert.deepEqual(shown(), ['room', 'booking'], "live with no playlist chosen: the event's name");
   store.updateRoom(room.id, { livePlaylist: [live] });
   assert.deepEqual(shown(), ['room', live]);
   store.setForcedPlaylist(group.id, [gForced]);
@@ -100,7 +102,8 @@ test('a screen in no group follows the same order, and one in no room is untouch
   assert.equal(kind(), 'forced');
   store.setDeviceForcedPlaylist(device.id, []);
   store.removeLibraryItem(live);
-  assert.equal(kind(), 'default', 'deleting the only live item falls back to normal content');
+  assert.equal(kind(), 'room');
+  assert.equal(store.getPlayerState(device.id)!.items[0].type, 'booking', "deleting the only live item falls back to the event's name");
   store.removeRoom(room.id);
   assert.equal(store.getDevice(device.id)!.roomId, null);
 });
@@ -197,4 +200,127 @@ test('HTTP: rooms need a login, the screen pages do not, and Pi-only actions are
 
 test('deleted rooms are not seeded again', () => {
   assert.ok(db.prepare("SELECT 1 FROM settings WHERE key = 'roomsSeeded'").get());
+});
+
+test('the door shows the event and what the room is used for, and both can be corrected', () => {
+  const room = roomNamed('Abbey Room');
+  const device = store.pairDevice({ name: 'S', ip: '', groupId: null, kind: 'browser' });
+  store.setDeviceRoom(device.id, room.id);
+  const door = () => { const { title, subtitle } = store.getPlayerState(device.id)!.items[0]; return [title, subtitle]; };
+  roomStatus.setSessionsForTest([session('Abbey Room')]);
+  assert.deepEqual(door(), ['Example Event', 'Main Meeting']);
+  roomStatus.setSessionsForTest([session('Abbey Room', { sessionName: '' })]);
+  assert.deepEqual(door(), ['Example Event', 'Abbey Room'], 'no use given: the room name');
+  store.updateRoom(room.id, { doorLabel: 'Abbey Suite' });
+  assert.deepEqual(door(), ['Example Event', 'Abbey Suite']);
+  const [booking] = store.listBookings();
+  assert.deepEqual([booking.key, booking.roomNames], ['Abbey Room', ['Abbey Room']]);
+  assert.equal(store.setBookingText(booking.key, 'Corrected', 'Registration'), true);
+  assert.deepEqual(door(), ['Corrected', 'Registration']);
+  store.setBookingText(booking.key, null, null);
+  assert.deepEqual(door(), ['Example Event', 'Abbey Suite']);
+  assert.equal(store.setBookingText('gone', 'x', null), false);
+  roomStatus.setSessionsForTest([session('Abbey Room', { visible: false })]);
+  assert.equal(store.getPlayerState(device.id)!.items.length, 0);
+  assert.equal(store.listBookings().length, 0);
+});
+
+test('display hours: black outside them, even when forced, except while the room is booked', () => {
+  const [def, forced] = ['default', 'forced'].map(image);
+  const device = store.pairDevice({ name: 'S', ip: '', groupId: null, kind: 'browser' });
+  store.setDeviceDefaultPlaylist(device.id, [def]);
+  store.setDeviceRoom(device.id, roomNamed('Abbey Room').id);
+  const at = (time: string) => store.activeContentFor(store.getDevice(device.id)!, null, new Date(`2026-06-01T${time}:00`)).kind;
+  store.setDisplayHours({ enabled: true, start: '07:00', end: '19:00' });
+  assert.deepEqual(['06:59', '07:00', '18:59', '19:00'].map(at), ['blackout', 'default', 'default', 'blackout']);
+  store.setDeviceForcedPlaylist(device.id, [forced]);
+  assert.deepEqual(['12:00', '20:00'].map(at), ['forced', 'blackout']);
+  roomStatus.setSessionsForTest([session('Abbey Room')]);
+  assert.equal(at('20:00'), 'forced', 'booked late: carries on as normal');
+  store.setDeviceForcedPlaylist(device.id, []);
+  assert.equal(at('20:00'), 'room');
+  roomStatus.setSessionsForTest([]);
+  store.setDisplayHours({ enabled: true, start: '18:00', end: '02:00' });
+  assert.deepEqual(['17:59', '23:00', '01:59', '02:00'].map(at), ['blackout', 'default', 'default', 'blackout'], 'past midnight');
+  store.setDisplayHours({ enabled: false, start: '07:00', end: '19:00' });
+  assert.equal(at('03:00'), 'default');
+});
+
+test('scenes: scheduled ones sit under a booking, one switched on sits over it', () => {
+  const [def, a, b, own] = ['default', 'a', 'b', 'own'].map(image);
+  const room = roomNamed('Abbey Room');
+  const always = { id: 'x', start: '2000-01-01', end: '2999-01-01' };
+  const scene = store.addScene({ name: 'Logo', content: { [`room:${room.id}`]: [a] }, schedules: [always] });
+  // Paired after the scene was made: it still applies, through the room.
+  const device = store.pairDevice({ name: 'S', ip: '', groupId: null, kind: 'browser' });
+  store.setDeviceDefaultPlaylist(device.id, [def]);
+  const shown = () => { const s = store.getPlayerState(device.id)!; return [s.kind, s.items.map((i) => i.id).join()]; };
+  assert.deepEqual(shown(), ['default', def]);
+  store.setDeviceRoom(device.id, room.id);
+  assert.deepEqual(shown(), ['scene', a]);
+  roomStatus.setSessionsForTest([session('Abbey Room')]);
+  assert.deepEqual(shown(), ['room', 'booking']);
+  store.setDeviceForcedPlaylist(device.id, [own]);
+  assert.equal(store.showScene(scene.id), true);
+  assert.deepEqual(shown(), ['forced', a], 'switching a scene on replaces what was forced before');
+  store.setDeviceForcedPlaylist(device.id, [own]);
+  assert.deepEqual(shown(), ['forced', own], 'and one screen can then be changed on its own');
+  store.setDeviceForcedPlaylist(device.id, []);
+  store.updateScene(scene.id, { content: { [`room:${room.id}`]: [a], [`device:${device.id}`]: [b] } });
+  assert.deepEqual(shown(), ['forced', b], "a screen's own entry beats its room's");
+  assert.deepEqual(store.libraryUsage()[b], ['Logo (scene)']);
+  store.removeLibraryItem(b);
+  assert.deepEqual(shown(), ['forced', a]);
+  store.stopScene();
+  assert.deepEqual(shown(), ['room', 'booking']);
+  store.showScene(scene.id);
+  store.removeScene(scene.id);
+  assert.equal(store.getActiveSceneId(), null);
+  assert.deepEqual(shown(), ['room', 'booking']);
+});
+
+test('scenes and display hours survive a backup; the scene that was on does not', () => {
+  const a = image('a');
+  const room = roomNamed('York Room');
+  const scene = store.addScene({ name: 'Logo', content: { [`room:${room.id}`]: [a] }, schedules: [] });
+  store.showScene(scene.id);
+  const backup = JSON.parse(JSON.stringify(store.exportBackup()));
+  store.removeScene(scene.id);
+  store.restoreBackup(backup);
+  assert.deepEqual(store.listScenes(), [scene]);
+  assert.equal(store.getActiveSceneId(), null);
+  delete backup.scenes;
+  backup.library = [];
+  store.restoreBackup(backup);
+  assert.deepEqual(store.listScenes()[0].content, {}, 'older backup: scenes kept, minus media it does not have');
+});
+
+test('HTTP: scenes, display hours and booking wording check what they are sent', async (t) => {
+  const server = createApp().listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  assert.equal((await fetch(`${base}/api/scenes`)).status, 401);
+  const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: 'Abc123' }) });
+  const headers = { cookie: login.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };
+  const send = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })).status;
+  for (const bad of [{}, { name: ' ' }, { name: 'S', content: { x: ['a'] } }, { name: 'S', content: { 'room:1': 'a' } }, { name: 'S', schedules: [{ start: '2026-01-02', end: '2026-01-01' }] }, { name: 'S', schedules: [{ start: '2026-01-01', end: '2026-01-01', startTime: '10:00' }] }]) {
+    assert.equal(await send('POST', '/api/scenes', bad), 400, JSON.stringify(bad));
+  }
+  assert.equal(await send('POST', '/api/scenes', { name: 'S', schedules: [{ start: '2026-01-01', end: '2026-01-02', startTime: '10:00', endTime: '11:00', daysOfWeek: [1] }] }), 201);
+  const { id } = store.listScenes().at(-1)!;
+  assert.equal(await send('PUT', '/api/scenes/active', { id }), 204);
+  assert.equal(store.getActiveSceneId(), id);
+  assert.equal(await send('PUT', '/api/scenes/active', { id: 'nope' }), 404);
+  assert.equal(await send('PUT', '/api/scenes/active', { id: null }), 204);
+  assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: true, start: '08:00', end: '08:00' } }), 400);
+  assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: true, start: '08:00', end: '25:00' } }), 400);
+  assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: false, start: '08:00', end: '20:00' } }), 204);
+  assert.deepEqual(store.getDisplayHours(), { enabled: false, start: '08:00', end: '20:00' });
+  assert.equal(await send('PUT', '/api/rooms/booking-text', { key: 'gone', title: 'x', subtitle: null }), 404);
+
+  process.env.SIGNAGE_PUBLIC_HUB_URL = 'http://10.0.0.5:4200';
+  t.after(() => { delete process.env.SIGNAGE_PUBLIC_HUB_URL; });
+  const link = async (hubUrl: string) => ((await (await fetch(`${base}/api/devices/pair-browser`, { method: 'POST', headers, body: JSON.stringify({ name: 'B', groupId: null, hubUrl }) })).json()) as { screenUrl: string }).screenUrl;
+  assert.match(await link(base), /^http:\/\/10\.0\.0\.5:4200\/screen\//, "the control app's own address is not handed to a screen");
+  assert.match(await link('http://10.9.9.9:4200'), /^http:\/\/10\.9\.9\.9:4200\/screen\//, 'one that was typed in is');
 });

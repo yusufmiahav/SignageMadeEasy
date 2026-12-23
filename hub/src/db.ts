@@ -513,6 +513,28 @@ db.exec(`
 
 // Once only, tracked by a flag rather than "the table is empty", so rooms someone has
 // deleted don't come back on the next restart.
+const roomCols = (db.prepare("PRAGMA table_info(rooms)").all() as { name: string }[]).map((c) => c.name);
+if (!roomCols.includes('doorLabel')) db.exec('ALTER TABLE rooms ADD COLUMN doorLabel TEXT');
+
+// content: { "room:<id>" | "device:<id>": libraryId[] }. Keyed by room, so a scene can be
+// set up for a room before it has a screen. schedules: SceneSchedule[].
+// door_text holds typed-in corrections to a booking's wording, by the booking's session.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS scenes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '{}',
+    schedules TEXT NOT NULL DEFAULT '[]',
+    sortOrder INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS door_text (
+    sessionKey TEXT PRIMARY KEY,
+    title TEXT,
+    subtitle TEXT,
+    endMs INTEGER NOT NULL
+  );
+`);
+
 if (!db.prepare("SELECT 1 FROM settings WHERE key = 'roomsSeeded'").get()) {
   db.transaction(() => {
     const idByName = new Map(SEED_SPACES.map((space) => [space.name, `sp_${randomUUID().slice(0, 8)}`]));

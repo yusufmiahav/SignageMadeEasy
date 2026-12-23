@@ -3,8 +3,8 @@ import { db } from './db.js';
 import * as tflStatus from './tflStatus.js';
 import * as tflArrivals from './tflArrivals.js';
 import * as roomStatus from './roomStatus.js';
-import { liveSessions, spaceForSession, type IvvySession } from './ivvyFeed.js';
-import type { ActionEvent, AnnouncementSchedule, Device, DeviceStatus, Folder, Group, IvvySpace, LibraryItem, Location, PlayerState, PowerSchedule, Room, RoomFeedStatus, RoomStatus, ScheduleEvent, TflStationConfig, UpdateEvent } from './types.js';
+import { liveSessions, sessionKey, spaceForSession, type IvvySession } from './ivvyFeed.js';
+import type { ActionEvent, ActiveContent, AnnouncementSchedule, Booking, Device, DeviceStatus, DisplayHours, DoorText, Folder, Group, IvvySpace, LibraryItem, Location, PlayerItem, PlayerState, PowerSchedule, Room, RoomFeedStatus, RoomStatus, Scene, ScheduleEvent, TflStationConfig, UpdateEvent } from './types.js';
 
 // The Pi heartbeats every 5s (pi-player/src/poller.ts's POLL_INTERVAL_MS) — this
 // window needs to be a few multiples of that so one dropped heartbeat (WiFi jitter)
@@ -157,6 +157,7 @@ export function libraryUsage(): Record<string, string[]> {
   }
   const annSchedules = db.prepare('SELECT groupId, announcementId FROM announcement_schedules').all() as { groupId: string; announcementId: string }[];
   for (const room of listRooms()) room.livePlaylist.forEach((id) => add(id, `${room.name} (room)`));
+  for (const scene of listScenes()) Object.values(scene.content).flat().forEach((id) => add(id, `${scene.name} (scene)`));
   for (const a of annSchedules) add(a.announcementId, `${groupName.get(a.groupId) ?? 'Group'} announcement schedule`);
   return usage;
 }
@@ -208,6 +209,7 @@ export function removeLibraryItem(id: string): void {
     }
   }
   dropFromLivePlaylists((libId) => libId === id);
+  filterScenes((_target, libId) => libId !== id);
   db.prepare('DELETE FROM library WHERE id = ?').run(id);
 }
 
@@ -358,8 +360,8 @@ export const removeLocation = db.transaction((id: string): void => {
 
 // ---- Rooms (iVvy live-room signage — see roomStatus.ts) ----
 
-interface RoomRow { id: string; name: string; spaces: string; livePlaylist: string; leadMinutes: number; trailMinutes: number }
-const ROOM_COLUMNS = 'id, name, spaces, livePlaylist, leadMinutes, trailMinutes';
+interface RoomRow { id: string; name: string; spaces: string; livePlaylist: string; leadMinutes: number; trailMinutes: number; doorLabel: string | null }
+const ROOM_COLUMNS = 'id, name, spaces, livePlaylist, leadMinutes, trailMinutes, doorLabel';
 
 function rowToRoom(r: RoomRow): Room {
   return { ...r, spaces: JSON.parse(r.spaces), livePlaylist: JSON.parse(r.livePlaylist) };
@@ -377,8 +379,8 @@ export function getRoom(id: string): Room | null {
 export function addRoom(input: Omit<Room, 'id'>): Room {
   const id = uid('room');
   const nextOrder = (db.prepare('SELECT COALESCE(MAX(sortOrder), -1) + 1 as n FROM rooms').get() as { n: number }).n;
-  db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, sortOrder) VALUES (?,?,?,?,?,?,?)')
-    .run(id, input.name, JSON.stringify(input.spaces), JSON.stringify(input.livePlaylist), input.leadMinutes, input.trailMinutes, nextOrder);
+  db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, doorLabel, sortOrder) VALUES (?,?,?,?,?,?,?,?)')
+    .run(id, input.name, JSON.stringify(input.spaces), JSON.stringify(input.livePlaylist), input.leadMinutes, input.trailMinutes, input.doorLabel, nextOrder);
   return { id, ...input };
 }
 
@@ -386,8 +388,8 @@ export function updateRoom(id: string, changes: Partial<Omit<Room, 'id'>>): Room
   const room = getRoom(id);
   if (!room) return null;
   const next = { ...room, ...changes };
-  db.prepare('UPDATE rooms SET name = ?, spaces = ?, livePlaylist = ?, leadMinutes = ?, trailMinutes = ? WHERE id = ?')
-    .run(next.name, JSON.stringify(next.spaces), JSON.stringify(next.livePlaylist), next.leadMinutes, next.trailMinutes, id);
+  db.prepare('UPDATE rooms SET name = ?, spaces = ?, livePlaylist = ?, leadMinutes = ?, trailMinutes = ?, doorLabel = ? WHERE id = ?')
+    .run(next.name, JSON.stringify(next.spaces), JSON.stringify(next.livePlaylist), next.leadMinutes, next.trailMinutes, next.doorLabel, id);
   return next;
 }
 
@@ -395,6 +397,7 @@ export function updateRoom(id: string, changes: Partial<Omit<Room, 'id'>>): Room
 export const removeRoom = db.transaction((id: string): void => {
   db.prepare('UPDATE devices SET roomId = NULL WHERE roomId = ?').run(id);
   db.prepare('DELETE FROM rooms WHERE id = ?').run(id);
+  filterScenes((target) => target !== `room:${id}`);
 });
 
 function dropFromLivePlaylists(shouldDrop: (libId: string) => boolean): void {
@@ -443,7 +446,49 @@ export function roomStatusFor(room: Room, spaces: IvvySpace[] = listIvvySpaces()
     roomName: room.name, live: !!last, livePlaylist: room.livePlaylist,
     event: last?.event || null, company: last?.company || null, sessionName: last?.sessionName || null,
     liveUntil: last ? last.endMs + room.trailMinutes * 60_000 : null,
+    door: last && doorTextFor(last, room),
   };
+}
+
+interface DoorTextRow { sessionKey: string; title: string | null; subtitle: string | null }
+
+function doorTextFor(session: IvvySession, room: Room): DoorText {
+  const typed = db.prepare('SELECT title, subtitle FROM door_text WHERE sessionKey = ?').get(sessionKey(session)) as DoorTextRow | undefined;
+  const title = typed?.title || session.event || session.company || room.name;
+  const subtitle = typed?.subtitle || session.sessionName || room.doorLabel || room.name;
+  return { title, subtitle: subtitle === title ? '' : subtitle };
+}
+
+/** Bookings that haven't finished and will show on a door, soonest first. */
+export function listBookings(now: number = Date.now()): Booking[] {
+  const spaces = listIvvySpaces();
+  const rooms = listRooms();
+  const typed = new Map((db.prepare('SELECT sessionKey, title, subtitle FROM door_text').all() as DoorTextRow[]).map((r) => [r.sessionKey, r]));
+  return roomStatus.getSessions()
+    .filter((s) => s.visible && s.endMs > now)
+    .sort((a, b) => a.startMs - b.startMs)
+    .flatMap((s) => {
+      const space = spaceForSession(s, spaces);
+      if (!space || space.ignored) return [];
+      const key = sessionKey(s);
+      return [{
+        key, roomNames: rooms.filter((r) => r.spaces.includes(space.id)).map((r) => r.name),
+        startMs: s.startMs, endMs: s.endMs, event: s.event, sessionName: s.sessionName,
+        title: typed.get(key)?.title ?? null, subtitle: typed.get(key)?.subtitle ?? null,
+      }];
+    })
+    .filter((b) => b.roomNames.length > 0);
+}
+
+const DOOR_TEXT_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Null for either goes back to iVvy's wording. False if there's no such booking. */
+export function setBookingText(key: string, title: string | null, subtitle: string | null): boolean {
+  const session = roomStatus.getSessions().find((s) => sessionKey(s) === key);
+  if (!session) return false;
+  db.prepare('DELETE FROM door_text WHERE sessionKey = ? OR endMs < ?').run(key, Date.now() - DOOR_TEXT_KEPT_MS);
+  if (title || subtitle) db.prepare('INSERT INTO door_text (sessionKey, title, subtitle, endMs) VALUES (?,?,?,?)').run(key, title, subtitle, session.endMs);
+  return true;
 }
 
 /** The whole URL is what grants access to the feed, so it's stored with the same trust as the Tapo password below and only ever leaves the hub as RoomFeedStatus.maskedUrl. */
@@ -1029,6 +1074,7 @@ export function setDeviceRoom(id: string, roomId: string | null): void {
 }
 
 export function removeDevice(id: string): void {
+  filterScenes((target) => target !== `device:${id}`);
   db.prepare('DELETE FROM devices WHERE id = ?').run(id);
 }
 
@@ -1222,7 +1268,7 @@ function toISODate(d: Date): string {
 // daysOfWeek (0=Sun..6=Sat, unset/empty meaning "every day") narrows [start, end]
 // down to specific weekdays within it, independently of any time window — e.g. a
 // long/open-ended range plus [1,2,3,4,5] for "every weekday."
-function eventMatchesNow(e: ScheduleEvent, today: string, hhmm: string, dayOfWeek: number): boolean {
+function eventMatchesNow(e: Omit<ScheduleEvent, 'name' | 'libIds'>, today: string, hhmm: string, dayOfWeek: number): boolean {
   if (today < e.start || today > e.end) return false;
   if (e.daysOfWeek && e.daysOfWeek.length > 0 && !e.daysOfWeek.includes(dayOfWeek)) return false;
   if (e.startTime && e.endTime) return hhmm >= e.startTime && hhmm <= e.endTime;
@@ -1251,23 +1297,22 @@ export function shouldPlugBeOnNow(schedules: PowerSchedule[], now: Date = new Da
   });
 }
 
-type ActiveContent = { ids: string[]; kind: PlayerState['kind']; label: string };
-
-// A booked room's own playlist sits between forced content and everything scheduled:
-// blackout and forced are someone deciding right now, so they still win. Null (no room,
-// not booked, or nothing chosen for it) means carry on exactly as if rooms didn't exist.
+// A booked room sits between forced content and everything scheduled: blackout and forced
+// are someone deciding right now, so they still win. Null means the room isn't booked.
 function liveRoomContent(device: Device): ActiveContent | null {
   const room = device.roomStatus;
-  if (!room?.live || room.livePlaylist.length === 0) return null;
-  return { ids: room.livePlaylist, kind: 'room', label: `${room.roomName} live` };
+  if (!room?.live || !room.door) return null;
+  const label = `${room.roomName} live`;
+  return room.livePlaylist.length > 0
+    ? { ids: room.livePlaylist, kind: 'room', label }
+    : { ids: [], kind: 'room', label, door: room.door };
 }
 
-export function activeContentIds(group: Group, now: Date = new Date(), room: ActiveContent | null = null): ActiveContent {
+export function activeContentIds(group: Group, now: Date = new Date()): ActiveContent {
   // Highest priority, above even forced content — an emergency override meant to
   // win regardless of anything else configured for this group.
   if (group.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
   if (group.forcedPlaylist.length > 0) return { ids: group.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  if (room) return room;
   const today = toISODate(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const event = group.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -1294,36 +1339,138 @@ export function activeAnnouncementId(group: Group, now: Date = new Date()): stri
   return active?.announcementId ?? null;
 }
 
-// A screen not assigned to any group has no group-level schedule to fall back on,
-// but does have its own — forcedPlaylist/blackout (the standalone-screen
-// equivalents of a group's controls, see Device.forcedPlaylist's comment in
-// types.ts), then its own events/defaultPlaylist, same priority order and
-// time-window matching as activeContentIds above.
-function activeContentIdsForDevice(device: Device, now: Date = new Date()): ActiveContent {
+/**
+ * What a screen shows, highest priority first:
+ *  1. its own blackout
+ *  2. black outside the display hours, unless its room is booked
+ *  3. content forced on this screen
+ *  4. its group's blackout
+ *  5. the scene someone switched on
+ *  6. content forced on its group
+ *  7. its room's booking
+ *  8. a scheduled scene
+ *  9. its group's (or, without one, its own) scheduled events, then everyday content
+ */
+export function activeContentFor(device: Device, group: Group | null, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
-  if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
   const room = liveRoomContent(device);
+  if (!room && !withinDisplayHours(now)) return { ids: [], kind: 'blackout', label: 'Outside display hours' };
+  if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
+  if (group?.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
+  const scenes = listScenes();
+  const activeId = getActiveSceneId();
+  const forced = sceneContent(scenes.find((s) => s.id === activeId), device, 'forced');
+  if (forced) return forced;
+  if (group && group.forcedPlaylist.length > 0) return activeContentIds(group, now);
   if (room) return room;
-  const today = toISODate(now);
-  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const { today, hhmm } = localDateTime(now);
+  for (const scene of scenes) {
+    if (!scene.schedules.some((e) => eventMatchesNow(e, today, hhmm, now.getDay()))) continue;
+    const content = sceneContent(scene, device, 'scene');
+    if (content) return content;
+  }
+  if (group) return activeContentIds(group, now);
   const event = device.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
   if (event) return { ids: event.libIds, kind: 'event', label: event.name };
-  if (device.defaultPlaylist.length > 0) return { ids: device.defaultPlaylist, kind: 'default', label: 'Default playlist' };
-  return { ids: [], kind: 'default', label: 'No content' };
+  return { ids: device.defaultPlaylist, kind: 'default', label: device.defaultPlaylist.length > 0 ? 'Default playlist' : 'No content' };
 }
 
-// A device inside a group normally shows whatever the group resolves to — but its
-// own forcedPlaylist/blackout (the same fields activeContentIdsForDevice above uses
-// for a standalone screen) take priority when set, letting one screen in a group
-// show something different without pulling it out of the group. Falls straight
-// through to the group's own activeContentIds the moment both are unset, which is
-// every existing grouped device's state (empty forcedPlaylist, blackout false) —
-// this is purely additive, not a behavior change for a device that's never set an
-// override of its own.
-function activeContentIdsForGroupedDevice(device: Device, group: Group, now: Date = new Date()): ActiveContent {
-  if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
-  if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
-  return activeContentIds(group, now, liveRoomContent(device));
+function localDateTime(now: Date): { today: string; hhmm: string } {
+  return { today: toISODate(now), hhmm: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}` };
+}
+
+/** Every device, each with what it's showing now. */
+export function listDevicesShowing(): Device[] {
+  const groups = new Map(listGroups().map((g) => [g.id, g]));
+  return listDevices().map((d) => ({ ...d, showing: activeContentFor(d, (d.groupId && groups.get(d.groupId)) || null) }));
+}
+
+// ---- Display hours ----
+
+const DEFAULT_DISPLAY_HOURS: DisplayHours = { enabled: true, start: '07:00', end: '19:00' };
+
+export function getDisplayHours(): DisplayHours {
+  const saved = getSetting('displayHours');
+  return saved ? (JSON.parse(saved) as DisplayHours) : DEFAULT_DISPLAY_HOURS;
+}
+
+export function setDisplayHours(hours: DisplayHours): void {
+  setSetting('displayHours', JSON.stringify(hours));
+}
+
+function withinDisplayHours(now: Date): boolean {
+  const { enabled, start, end } = getDisplayHours();
+  if (!enabled) return true;
+  const { hhmm } = localDateTime(now);
+  return start < end ? hhmm >= start && hhmm < end : hhmm >= start || hhmm < end;
+}
+
+// ---- Scenes ----
+
+interface SceneRow { id: string; name: string; content: string; schedules: string }
+
+export function listScenes(): Scene[] {
+  return (db.prepare('SELECT id, name, content, schedules FROM scenes ORDER BY sortOrder ASC, rowid ASC').all() as SceneRow[])
+    .map((r) => ({ id: r.id, name: r.name, content: JSON.parse(r.content), schedules: JSON.parse(r.schedules) }));
+}
+
+export function addScene(input: Omit<Scene, 'id'>, id: string = uid('scene')): Scene {
+  const order = (db.prepare('SELECT COALESCE(MAX(sortOrder), -1) + 1 AS n FROM scenes').get() as { n: number }).n;
+  db.prepare('INSERT INTO scenes (id, name, content, schedules, sortOrder) VALUES (?,?,?,?,?)')
+    .run(id, input.name, JSON.stringify(input.content), JSON.stringify(input.schedules), order);
+  return { id, ...input };
+}
+
+export function updateScene(id: string, changes: Partial<Omit<Scene, 'id'>>): Scene | null {
+  const scene = listScenes().find((s) => s.id === id);
+  if (!scene) return null;
+  const next = { ...scene, ...changes };
+  db.prepare('UPDATE scenes SET name = ?, content = ?, schedules = ? WHERE id = ?').run(next.name, JSON.stringify(next.content), JSON.stringify(next.schedules), id);
+  return next;
+}
+
+export function removeScene(id: string): void {
+  if (getActiveSceneId() === id) stopScene();
+  db.prepare('DELETE FROM scenes WHERE id = ?').run(id);
+}
+
+export function getActiveSceneId(): string | null {
+  return getSetting('activeSceneId') || null;
+}
+
+/** Puts a scene on now, until it's stopped. Anything forced on the screens it covers is cleared, since that would hide it. */
+export const showScene = db.transaction((id: string): boolean => {
+  const scene = listScenes().find((s) => s.id === id);
+  if (!scene) return false;
+  for (const device of listDevices()) {
+    if (device.forcedPlaylist.length > 0 && sceneContent(scene, device, 'forced')) setDeviceForcedPlaylist(device.id, []);
+  }
+  setSetting('activeSceneId', id);
+  recordActionEvent({ scope: 'scene', targetId: id, targetName: scene.name, action: 'forceContent', detail: scene.name });
+  return true;
+});
+
+export function stopScene(): void {
+  const scene = listScenes().find((s) => s.id === getActiveSceneId());
+  setSetting('activeSceneId', '');
+  if (scene) recordActionEvent({ scope: 'scene', targetId: scene.id, targetName: scene.name, action: 'clearForceContent', detail: null });
+}
+
+function sceneContent(scene: Scene | undefined, device: Device, kind: 'forced' | 'scene'): ActiveContent | null {
+  if (!scene) return null;
+  const own = scene.content[`device:${device.id}`];
+  const ids = own?.length ? own : device.roomId ? scene.content[`room:${device.roomId}`] : undefined;
+  return ids?.length ? { ids, kind, label: scene.name } : null;
+}
+
+/** Drops scene content that points at something deleted. */
+function filterScenes(keep: (target: string, libId: string) => boolean): void {
+  for (const scene of listScenes()) {
+    const content = Object.fromEntries(Object.entries(scene.content)
+      .map(([target, ids]) => [target, ids.filter((id) => keep(target, id))] as const)
+      .filter(([, ids]) => ids.length > 0));
+    if (JSON.stringify(content) !== JSON.stringify(scene.content)) updateScene(scene.id, { content });
+  }
 }
 
 export function getPlayerState(deviceId: string): PlayerState | null {
@@ -1332,9 +1479,9 @@ export function getPlayerState(deviceId: string): PlayerState | null {
   const group = device.groupId ? getGroup(device.groupId) : null;
   if (device.groupId && !group) return null;
 
-  const active = group ? activeContentIdsForGroupedDevice(device, group) : activeContentIdsForDevice(device);
+  const active = activeContentFor(device, group);
   const libraryById = new Map(listLibrary().map((item) => [item.id, item]));
-  const items = active.ids
+  const items: PlayerItem[] = active.door ? [{ id: 'booking', type: 'booking', url: '', duration: null, ...active.door }] : active.ids
     .map((id) => libraryById.get(id))
     .filter((item): item is LibraryItem => !!item)
     .map((item) => ({
@@ -1402,6 +1549,8 @@ export interface Backup {
   locations: Location[];
   rooms: Room[];
   ivvySpaces: IvvySpace[];
+  scenes: Scene[];
+  displayHours: DisplayHours;
 }
 
 /** Full snapshot of everything the control app manages — content metadata, groups/playlists/schedules, Locations, paired screens (name, IP, MAC, settings), and the Library screen's folder tree. Uploaded media files themselves aren't included (they're not JSON-portable); back up hub/data/uploads separately if you need those too. The booking feed's URL is left out on purpose: it works like a password, and backup files get passed around. */
@@ -1417,6 +1566,8 @@ export function exportBackup(): Backup {
     locations: listLocations(),
     rooms: listRooms(),
     ivvySpaces: listIvvySpaces(),
+    scenes: listScenes(),
+    displayHours: getDisplayHours(),
   };
 }
 
@@ -1430,7 +1581,7 @@ export function exportBackup(): Backup {
  * (lastSeenAt cleared) until each Pi's own poller heartbeats again, rather than
  * presenting stale liveness state as current.
  */
-export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'groups' | 'devices'> & { folders?: Folder[]; locations?: Location[]; rooms?: Room[]; ivvySpaces?: IvvySpace[] }): void => {
+export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'groups' | 'devices'> & { folders?: Folder[]; locations?: Location[]; rooms?: Room[]; ivvySpaces?: IvvySpace[]; scenes?: Scene[]; displayHours?: DisplayHours }): void => {
   db.prepare('DELETE FROM events').run();
   db.prepare('DELETE FROM announcement_schedules').run();
   db.prepare('DELETE FROM power_schedules').run();
@@ -1486,13 +1637,21 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
     db.prepare('DELETE FROM ivvy_spaces').run();
     const insertSpace = db.prepare('INSERT INTO ivvy_spaces (id, spaceId, name, ignored, lastSeenAt) VALUES (?,?,?,?,?)');
     for (const space of backup.ivvySpaces) insertSpace.run(space.id, space.spaceId ?? null, space.name, space.ignored ? 1 : 0, space.lastSeenAt ?? null);
-    const insertRoom = db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, sortOrder) VALUES (?,?,?,?,?,?,?)');
+    const insertRoom = db.prepare('INSERT INTO rooms (id, name, spaces, livePlaylist, leadMinutes, trailMinutes, doorLabel, sortOrder) VALUES (?,?,?,?,?,?,?,?)');
     backup.rooms.forEach((room, i) => {
-      insertRoom.run(room.id, room.name, JSON.stringify(room.spaces ?? []), JSON.stringify(room.livePlaylist ?? []), room.leadMinutes ?? 0, room.trailMinutes ?? 0, i);
+      insertRoom.run(room.id, room.name, JSON.stringify(room.spaces ?? []), JSON.stringify(room.livePlaylist ?? []), room.leadMinutes ?? 0, room.trailMinutes ?? 0, room.doorLabel ?? null, i);
     });
   }
   const restoredLibIds = new Set(backup.library.map((item) => item.id));
   dropFromLivePlaylists((libId) => !restoredLibIds.has(libId));
+  // Same for scenes. Whichever one was on is switched off, like the rest of the live state.
+  if (backup.scenes) {
+    db.prepare('DELETE FROM scenes').run();
+    for (const { id, ...scene } of backup.scenes) addScene(scene, id);
+  }
+  setSetting('activeSceneId', '');
+  filterScenes((_target, libId) => restoredLibIds.has(libId));
+  if (backup.displayHours) setDisplayHours(backup.displayHours);
   const roomIds = new Set(listRooms().map((room) => room.id));
 
   const insertGroup = db.prepare(

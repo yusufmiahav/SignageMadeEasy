@@ -46,7 +46,10 @@ function refuseWithoutAgent(device: Device, res: Response): boolean {
 }
 
 async function screenLink(req: Request, deviceId: string, hubUrl?: unknown): Promise<{ screenUrl: string; qrDataUrl: string }> {
-  const base = (typeof hubUrl === 'string' && hubUrl.trim()) || publicHubUrl(req);
+  // The control app fills hubUrl in with its own address, which a screen may not be able
+  // to open (a Cloudflare address with a login in front). Only one that was typed in counts.
+  const typed = typeof hubUrl === 'string' && URL.canParse(hubUrl) && new URL(hubUrl).host !== req.get('host') ? hubUrl.trim() : null;
+  const base = typed ?? publicHubUrl(req);
   const screenUrl = `${base.replace(/\/+$/, '')}/screen/${deviceId}`;
   return { screenUrl, qrDataUrl: await QRCode.toDataURL(screenUrl, { margin: 1, width: 400 }) };
 }
@@ -72,7 +75,7 @@ devicesRouter.post('/:id/heartbeat', (req, res) => {
 devicesRouter.use(requireAuth);
 
 devicesRouter.get('/', (_req, res) => {
-  res.json(store.listDevices());
+  res.json(store.listDevicesShowing());
 });
 
 // Registered before /:id routes below, same "a literal segment here would otherwise

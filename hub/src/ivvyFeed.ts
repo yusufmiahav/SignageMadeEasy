@@ -146,7 +146,8 @@ export function isRoomLive(room: RoomTiming, sessions: IvvySession[], spaces: Sp
   return liveSessions(room, sessions, spaces, now).length > 0;
 }
 
-function sessionKey(s: IvvySession): string {
+/** Identifies one booked session across fetches. */
+export function sessionKey(s: IvvySession): string {
   return s.sessionId || `${s.spaceId}|${s.space}|${s.startDate}|${s.startTime}|${s.sessionName}`;
 }
 

@@ -222,6 +222,16 @@ export interface Device {
   roomId: string | null;
   /** Worked out fresh from the booking feed every time this device is read, never stored; null when roomId is null. */
   roomStatus: RoomStatus | null;
+  /** What this screen is showing right now and why. Only on the device list, worked out fresh each time. */
+  showing?: ActiveContent;
+}
+
+export interface ActiveContent {
+  ids: string[];
+  kind: PlayerState['kind'];
+  label: string;
+  /** Set instead of ids when the screen shows a booking's name. */
+  door?: DoorText;
 }
 
 /** Whether a room is booked right now, per the iVvy feed — see ivvyFeed.ts. Booked, not occupied: the feed can't tell the difference. */
@@ -236,7 +246,41 @@ export interface RoomStatus {
   liveUntil: number | null;
   /** Mirrors Room.livePlaylist, so the control app can work out what a screen is showing from the device alone. */
   livePlaylist: string[];
+  /** What the door says while live, unless livePlaylist is set. Null while not live. */
+  door: DoorText | null;
 }
+
+/** The words on a booked room's screen: the event, and under it what the room is being used for. */
+export interface DoorText { title: string; subtitle: string }
+
+/** A booking still to finish, with the wording its door will show. */
+export interface Booking {
+  key: string;
+  roomNames: string[];
+  startMs: number;
+  endMs: number;
+  /** iVvy's own wording. */
+  event: string;
+  sessionName: string;
+  /** Typed-in corrections; null means iVvy's wording is used. */
+  title: string | null;
+  subtitle: string | null;
+}
+
+/** When a scene comes on by itself. Same date, time and weekday rules as ScheduleEvent. */
+export type SceneSchedule = Omit<ScheduleEvent, 'name' | 'libIds'>;
+
+/** A saved set of content for many screens at once. */
+export interface Scene {
+  id: string;
+  name: string;
+  /** Library ids by "room:<id>" or "device:<id>". A screen's own entry wins over its room's; one with neither isn't affected. */
+  content: Record<string, string[]>;
+  schedules: SceneSchedule[];
+}
+
+/** Screens are black outside these times, unless their room is booked. An end before the start runs past midnight. */
+export interface DisplayHours { enabled: boolean; start: string; end: string }
 
 export interface Room {
   id: string;
@@ -248,6 +292,8 @@ export interface Room {
   /** Go live this long before a session starts / stay live this long after it ends. */
   leadMinutes: number;
   trailMinutes: number;
+  /** Shown under the event name when iVvy doesn't say what the room is used for. Null: the room's name. */
+  doorLabel: string | null;
 }
 
 /** A bookable space as iVvy names it. */
@@ -286,7 +332,7 @@ export interface UpdateEvent {
 /** One entry in the Settings screen's action history — see store.ts's recordActionEvent/listActionEvents and db.ts's action_events table comment for why targetName is a snapshot, not a join. */
 export interface ActionEvent {
   id: string;
-  scope: 'group' | 'device';
+  scope: 'group' | 'device' | 'scene';
   targetId: string;
   targetName: string;
   action: 'forceContent' | 'clearForceContent' | 'blackout' | 'clearBlackout';
@@ -304,7 +350,10 @@ export interface DiscoveredDevice {
 /** One resolved playlist entry, as served to a Pi player. */
 export interface PlayerItem {
   id: string;
-  type: LibraryItemType;
+  /** 'booking' is made up on the spot from the booking feed, not a library item. */
+  type: LibraryItemType | 'booking';
+  title?: string;
+  subtitle?: string;
   url: string;
   /** Seconds this item should stay on screen (images/clocks/PDF pages) or `null` for video (plays to `ended`). */
   duration: number | null;
@@ -326,7 +375,7 @@ export interface PlayerItem {
 }
 
 export interface PlayerState {
-  kind: 'blackout' | 'forced' | 'room' | 'event' | 'default';
+  kind: 'blackout' | 'forced' | 'room' | 'scene' | 'event' | 'default';
   label: string;
   items: PlayerItem[];
   announcement: { on: boolean; text: string | null };
