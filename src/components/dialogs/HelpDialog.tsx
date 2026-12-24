@@ -98,6 +98,7 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
         </Section>
 
         <Section icon="layers" title="Scenes">
+          <IconRow icon="copy" label="Record current screens">Saves what every screen has as its everyday content now as a new scene, which you can then rename and edit. Bookings and overrides aren't included.</IconRow>
           <IconRow icon="monitor" label="Show now">Puts the scene on every room in it, instead of everyday content, until you stop it. Rooms booked in iVvy still show their event.</IconRow>
           <IconRow icon="calendar" label="Add schedule">Brings the scene on by itself at the times you choose.</IconRow>
           <IconRow icon="grid" label="Rooms without a screen">Can be set up in advance. The scene works on their screen as soon as one is connected.</IconRow>

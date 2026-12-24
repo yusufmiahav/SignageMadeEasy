@@ -9,10 +9,25 @@ import { forcedPlaylistLabel } from '../api/resolve';
 import { whenLabel } from '../utils/schedule';
 import { outsideDisplayHours } from '../utils/venueTime';
 import type { AppState } from '../hooks/useAppState';
-import type { Device, Scene, SceneSchedule } from '../api/types';
+import type { Device, Group, Scene, SceneSchedule } from '../api/types';
 
 /** Somewhere a scene can put content: a room (whether or not it has a screen yet), or a screen that isn't in one. */
 interface Target { key: string; name: string; screens: Device[] }
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** Each screen's everyday content as scene content: by room, unless a room's screens differ. */
+function everydayContent(targets: Target[], groups: Group[]): Scene['content'] {
+  const everyday = (d: Device) => groups.find((g) => g.id === d.groupId)?.defaultPlaylist ?? d.defaultPlaylist;
+  const content: Scene['content'] = {};
+  for (const { key, screens } of targets) {
+    if (screens.length === 0) continue;
+    const first = everyday(screens[0]);
+    if (screens.every((d) => sameIds(everyday(d), first))) content[key] = first;
+    else for (const d of screens) content[`device:${d.id}`] = everyday(d);
+  }
+  return Object.fromEntries(Object.entries(content).filter(([, ids]) => ids.length > 0));
+}
 
 const scheduleLabel = (s: SceneSchedule) => whenLabel({ ...s, name: '', libIds: [] });
 
@@ -22,14 +37,20 @@ export function ScenesScreen({ app }: { app: AppState }) {
   const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
 
   const roomIds = new Set(rooms.map((r) => r.id));
-  const targets: Target[] = [
+  const allTargets: Target[] = [
     ...rooms.map((r) => ({ key: `room:${r.id}`, name: r.name, screens: devices.filter((d) => d.roomId === r.id) })),
     ...devices.filter((d) => !d.roomId || !roomIds.has(d.roomId)).map((d) => ({ key: `device:${d.id}`, name: d.name, screens: [d] })),
   ];
+  /** Everywhere a scene can put content, plus any screen it sets apart from the others in its room. */
+  const targetsFor = (scene: Scene): Target[] => allTargets.flatMap((t) => {
+    const apart = t.key.startsWith('room:') ? t.screens.filter((d) => scene.content[`device:${d.id}`]?.length) : [];
+    return [{ ...t, screens: t.screens.filter((d) => !apart.includes(d)) }, ...apart.map((d) => ({ key: `device:${d.id}`, name: `${t.name}: ${d.name}`, screens: [d] }))]
+      .filter((x) => x.screens.length > 0 || apart.length === 0);
+  });
   const opened = scenes.find((s) => s.id === openId);
 
   const askShow = (scene: Scene) => {
-    const covered = targets.filter((t) => scene.content[t.key]?.length && t.screens.length > 0).flatMap((t) => t.screens);
+    const covered = targetsFor(scene).filter((t) => scene.content[t.key]?.length && t.screens.length > 0).flatMap((t) => t.screens);
     const overridden = covered.filter((d) => d.forcedPlaylist.length > 0 || groups.some((g) => g.id === d.groupId && g.forcedPlaylist.length > 0)).length;
     setPending({
       title: `Show ${scene.name} now?`, confirmLabel: 'Show scene', devices: covered, warnOffline: true,
@@ -50,6 +71,13 @@ export function ScenesScreen({ app }: { app: AppState }) {
     const id = await addScene(input);
     if (id) setOpenId(id);
   };
+  const everyday = everydayContent(allTargets, groups);
+  const record = () => {
+    const base = `Recorded ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    let name = base;
+    for (let n = 2; scenes.some((s) => s.name === name); n++) name = `${base} (${n})`;
+    void create({ name, content: everyday, schedules: [] });
+  };
   const showButton = (scene: Scene) => (scene.id === activeId
     ? <button type="button" className="btn btn-primary btn-sm" onClick={() => void setActiveScene(null)}><Icon name="x" size={14} /> Stop</button>
     : <button type="button" className="btn btn-secondary btn-sm" disabled={Object.keys(scene.content).length === 0} onClick={() => askShow(scene)}><Icon name="monitor" size={14} /> Show now</button>);
@@ -61,7 +89,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
           key={opened.id}
           app={app}
           scene={opened}
-          targets={targets}
+          targets={targetsFor(opened)}
           active={opened.id === activeId}
           showButton={showButton(opened)}
           onBack={() => setOpenId(null)}
@@ -72,6 +100,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
           <div className="page-head">
             <h1>Scenes</h1>
             <div className="page-head-actions">
+              <button type="button" className="btn btn-secondary" disabled={Object.keys(everyday).length === 0} title="Saves every screen's everyday content as a new scene you can edit" onClick={record}><Icon name="copy" size={16} /> Record current screens</button>
               <button type="button" className="btn btn-primary" onClick={() => void create({ name: `Scene ${scenes.length + 1}`, content: {}, schedules: [] })}><Icon name="plus" size={16} /> New scene</button>
             </div>
           </div>
@@ -84,7 +113,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
           ) : (
             <div className="device-list">
               {scenes.map((scene) => {
-                const set = targets.filter((t) => scene.content[t.key]?.length);
+                const set = targetsFor(scene).filter((t) => scene.content[t.key]?.length);
                 const connected = set.filter((t) => t.screens.length > 0).length;
                 return (
                   <div key={scene.id} className="device-row schedule-item-row" data-scene-id={scene.id}>

@@ -3,7 +3,7 @@ import { Icon } from './icons/Icon';
 import { Menu, type MenuEntry } from './Menu';
 import { previewImageUrl } from './libraryItemMeta';
 import { venueTime } from '../utils/venueTime';
-import type { Device, LibraryItem, Location } from '../api/types';
+import type { Device, DoorText, LibraryItem, Location } from '../api/types';
 
 export type DeviceView = 'rows' | 'tiles' | 'compact';
 
@@ -52,6 +52,8 @@ export interface DeviceRowProps {
   onRemove: (id: string) => void;
   onSetVideoQuality: (id: string, videoQuality: 'auto' | 'full') => void;
   onPreview: (item: LibraryItem) => void;
+  /** Same, for a booked room showing its event's name instead of media. */
+  onPreviewDoor: (door: DoorText) => void;
   advancedInfo: boolean;
   onForceContent: (deviceId: string) => void;
   onForceAnnouncement: (deviceId: string) => void;
@@ -72,7 +74,7 @@ export function DeviceRow(props: DeviceRowProps) {
     device, nowPlaying, nowPlayingItem, locations, view, selectMode, selected, onToggleSelect,
     canMoveUp, canMoveDown, onMoveUp, onMoveDown, onRename, onFlash, onRestart, onShowLink, onChooseRoom, onMove,
     onPairSecondOutput, hasSecondOutput, onRemove, onSetVideoQuality,
-    onPreview, advancedInfo, onForceContent, onForceAnnouncement,
+    onPreview, onPreviewDoor, advancedInfo, onForceContent, onForceAnnouncement,
     onOpenBlackout, onStopForcedContent, onStopBlackout, onClearUsbOverride,
   } = props;
   const [editing, setEditing] = useState(false);
@@ -85,6 +87,8 @@ export function DeviceRow(props: DeviceRowProps) {
   const isBrowser = device.kind === 'browser';
   const isOverridden = device.forcedPlaylist.length > 0;
   const { showing } = device;
+  const canPreview = !!nowPlayingItem || !!showing?.door;
+  const preview = () => { if (showing?.door) onPreviewDoor(showing.door); else if (nowPlayingItem) onPreview(nowPlayingItem); };
 
   const save = () => {
     if (skipSave.current) { skipSave.current = false; return; }
@@ -96,7 +100,9 @@ export function DeviceRow(props: DeviceRowProps) {
 
   const locationName = (id: string | null) => locations.find((l) => l.id === id)?.name;
   const entries: MenuEntry[] = [
-    nowPlayingItem ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: () => onPreview(nowPlayingItem) } : null,
+    isBrowser
+      ? { label: 'Show link…', icon: 'copy', hint: 'The address to open on this screen', onSelect: () => onShowLink(device) }
+      : canPreview ? { label: 'Preview what\'s showing', icon: 'eye', onSelect: preview } : null,
     { label: 'Rename', icon: 'pencil', onSelect: () => { setName(device.name); skipSave.current = false; setEditing(true); } },
     { label: 'Change group or location…', icon: 'mapPin', onSelect: () => onMove(device) },
     onChooseRoom ? { label: device.roomStatus ? `Room: ${device.roomStatus.roomName}…` : 'Choose room…', icon: 'grid', hint: 'Shows the event\'s name while the room is booked', onSelect: () => onChooseRoom(device) } : null,
@@ -138,9 +144,9 @@ export function DeviceRow(props: DeviceRowProps) {
         type="button"
         className="device-row-thumb"
         style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}
-        aria-label={nowPlayingItem ? `Preview ${nowPlayingItem.name}` : 'Nothing to preview'}
-        disabled={!nowPlayingItem}
-        onClick={() => nowPlayingItem && onPreview(nowPlayingItem)}
+        aria-label={canPreview ? `Preview ${showing?.door?.title ?? nowPlayingItem?.name}` : 'Nothing to preview'}
+        disabled={!canPreview}
+        onClick={preview}
       >
         {device.blackout && <span className="device-row-thumb-label">Blackout</span>}
         {showing?.door && <span className="door-thumb">{showing.door.title}</span>}
@@ -194,8 +200,8 @@ export function DeviceRow(props: DeviceRowProps) {
 
       <div className="device-row-controls">
         {isBrowser ? (
-          <button type="button" className="btn btn-secondary btn-sm device-row-identify" aria-label={`Show link for ${device.name}`} title="The address to open on this screen" onClick={() => onShowLink(device)}>
-            <Icon name="copy" size={15} /> <span className="device-row-identify-label">Show link</span>
+          <button type="button" className="btn btn-secondary btn-sm device-row-identify" aria-label={`Preview ${device.name}`} title={canPreview ? 'See what this screen is showing' : 'This screen is showing nothing'} disabled={!canPreview} onClick={preview}>
+            <Icon name="eye" size={15} /> <span className="device-row-identify-label">Preview</span>
           </button>
         ) : <button
           type="button"

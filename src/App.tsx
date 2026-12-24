@@ -25,6 +25,7 @@ import { ForceContentDialog } from './components/dialogs/ForceContentDialog';
 import { BlackoutDialog } from './components/dialogs/BlackoutDialog';
 import { UploadContentDialog } from './components/dialogs/UploadContentDialog';
 import { ContentPreviewDialog } from './components/dialogs/ContentPreviewDialog';
+import { DoorPreviewDialog } from './components/dialogs/DoorPreviewDialog';
 import { DevicePreviewDialog } from './components/dialogs/DevicePreviewDialog';
 import { UpdateDeviceDialog } from './components/dialogs/UpdateDeviceDialog';
 import { TapoPlugDialog } from './components/dialogs/TapoPlugDialog';
@@ -34,7 +35,7 @@ import { useAppState, type UpdateResult } from './hooks/useAppState';
 import { useTheme } from './hooks/useTheme';
 import { useUiSettings } from './hooks/useUiSettings';
 import { checkAuthStatus } from './api/auth';
-import type { Device, LibraryItem } from './api/types';
+import type { Device, DoorText, LibraryItem } from './api/types';
 
 type DialogState =
   | { type: 'pair' }
@@ -66,13 +67,15 @@ type DialogState =
   | { type: 'blackoutDevices'; deviceIds: string[] }
   | { type: 'addAnnouncementSchedule'; groupId: string }
   | { type: 'preview'; item: LibraryItem }
+  /** Home's "Preview" on a booked room, which shows its event's name instead of media. */
+  | { type: 'previewDoor'; door: DoorText }
   /** Settings screen's "Preview" button (eye icon) — see DevicePreviewDialog.tsx. */
   | { type: 'previewDevice'; device: Device }
   /** Settings screen's "Update" button (download icon) — see UpdateDeviceDialog.tsx. */
   | { type: 'updateDevice'; device: Device }
   /** Settings screen's "Tapo plug" button (zap icon) — see TapoPlugDialog.tsx. */
   | { type: 'tapoPlug'; device: Device }
-  /** Settings screen's "Show link" button on a browser-only screen — see ScreenLinkDialog.tsx. */
+  /** "Show link" on a browser-only screen — see ScreenLinkDialog.tsx. */
   | { type: 'screenLink'; device: Device }
   /** Settings screen's "Update all"/"Advanced > Re-provision all"/"Advanced > Restart all" buttons — see UpdateResultsDialog.tsx. */
   | { type: 'updateResults'; results: UpdateResult[]; kind: 'update' | 'reprovision' | 'restart' }
@@ -145,6 +148,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
             onMoveDevice={(device) => setDialog({ type: 'moveDevice', device })}
             onPairSecondOutput={(device) => setDialog({ type: 'pairSecondOutput', device })}
             onPreviewContent={(item) => setDialog({ type: 'preview', item })}
+            onPreviewDoor={(door) => setDialog({ type: 'previewDoor', door })}
             advancedDeviceInfo={uiSettings.advancedDeviceInfo}
             scrollTarget={homeScrollTarget}
             onScrollTargetHandled={() => setHomeScrollTarget(null)}
@@ -306,6 +310,7 @@ function AuthenticatedApp({ onLogout, theme }: { onLogout: () => void; theme: Re
       )}
       {dialog?.type === 'addAnnouncementSchedule' && <AddAnnouncementScheduleDialog app={app} groupId={dialog.groupId} onClose={closeDialog} />}
       {dialog?.type === 'preview' && <ContentPreviewDialog item={dialog.item} onClose={closeDialog} />}
+      {dialog?.type === 'previewDoor' && <DoorPreviewDialog door={dialog.door} onClose={closeDialog} />}
       {dialog?.type === 'previewDevice' && <DevicePreviewDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'updateDevice' && <UpdateDeviceDialog app={app} device={dialog.device} onClose={closeDialog} />}
       {dialog?.type === 'tapoPlug' && <TapoPlugDialog app={app} device={dialog.device} onClose={closeDialog} />}

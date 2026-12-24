@@ -7,7 +7,7 @@ import { BatchEditIpDialog } from '../components/dialogs/BatchEditIpDialog';
 import { ChooseRoomDialog } from '../components/dialogs/ChooseRoomDialog';
 import type { AppState } from '../hooks/useAppState';
 import { activeAnnouncementId, activeContentIds, forcedPlaylistLabel, nowPlayingItemForDevice, nowPlayingNameForDevice, nowPlayingItemForDeviceInGroup, nowPlayingNameForDeviceInGroup } from '../api/resolve';
-import type { Device, Group, LibraryItem } from '../api/types';
+import type { Device, DoorText, Group, LibraryItem } from '../api/types';
 
 interface HomeScreenProps {
   app: AppState;
@@ -32,6 +32,7 @@ interface HomeScreenProps {
   onShowScreenLink: (device: Device) => void;
   onPairSecondOutput: (device: Device) => void;
   onPreviewContent: (item: LibraryItem) => void;
+  onPreviewDoor: (door: DoorText) => void;
   advancedDeviceInfo: boolean;
   /**
    * DOM id to scroll to on mount/change — `device-<id>` or `group-<id>`, set when
@@ -96,6 +97,7 @@ export function HomeScreen({
   onShowScreenLink,
   onPairSecondOutput,
   onPreviewContent,
+  onPreviewDoor,
   advancedDeviceInfo,
   scrollTarget,
   onScrollTargetHandled,
@@ -231,6 +233,7 @@ export function HomeScreen({
               onRemove={(id) => void removeDevice(id)}
               onSetVideoQuality={setDeviceVideoQuality}
               onPreview={onPreviewContent}
+              onPreviewDoor={onPreviewDoor}
               advancedInfo={advancedDeviceInfo}
               onForceContent={onForceContentForDevice}
               onForceAnnouncement={onForceAnnouncementForDevice}
