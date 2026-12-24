@@ -262,7 +262,7 @@ export interface Booking {
   /** iVvy's own wording. */
   event: string;
   sessionName: string;
-  /** Typed-in corrections; null means iVvy's wording is used. An empty subtitle means each room's own name. */
+  /** Typed in on the Rooms page. Null title: iVvy's event name. Null subtitle: each room's own name. */
   title: string | null;
   subtitle: string | null;
 }
@@ -292,7 +292,7 @@ export interface Room {
   /** Go live this long before a session starts / stay live this long after it ends. */
   leadMinutes: number;
   trailMinutes: number;
-  /** Shown under the event name when iVvy doesn't say what the room is used for. Null: the room's name. */
+  /** Shown under the event name unless a use was typed for that booking. Null: the room's name. */
   doorLabel: string | null;
 }
 

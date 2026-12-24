@@ -91,15 +91,15 @@ export function HelpDialog({ onClose }: HelpDialogProps) {
         </Section>
 
         <Section icon="grid" title="Rooms">
-          <IconRow icon="calendar" label="Live">While a room is booked in iVvy, its screens show the event's name and what the room is being used for. The rest of the time they show their normal content.</IconRow>
-          <IconRow icon="pencil" label="On the doors">Lists the bookings from iVvy. Press Edit to correct the wording on the door for one booking.</IconRow>
+          <IconRow icon="calendar" label="Live">While a room is booked in iVvy, its screens show the event's name with the room's name under it. The rest of the time they show their normal content.</IconRow>
+          <IconRow icon="pencil" label="On the doors">Lists the bookings from iVvy. Press Edit to change the wording on the door for one booking, such as adding what the room is being used for.</IconRow>
           <IconRow icon="image" label="Live playlist">Optional: something to show during a booking instead of the event's name. Use Select to give several rooms the same one.</IconRow>
           <IconRow icon="pencil" label="Edit">Choose the room's screens, which iVvy spaces count as this room, and how early or late it stays live.</IconRow>
         </Section>
 
         <Section icon="layers" title="Scenes">
-          <IconRow icon="monitor" label="Show now">Puts the scene on every room in it until you stop it, even over a live booking.</IconRow>
-          <IconRow icon="calendar" label="Add schedule">Brings the scene on by itself, instead of everyday content. Live bookings still show their event name.</IconRow>
+          <IconRow icon="monitor" label="Show now">Puts the scene on every room in it, instead of everyday content, until you stop it. Rooms booked in iVvy still show their event.</IconRow>
+          <IconRow icon="calendar" label="Add schedule">Brings the scene on by itself at the times you choose.</IconRow>
           <IconRow icon="grid" label="Rooms without a screen">Can be set up in advance. The scene works on their screen as soon as one is connected.</IconRow>
         </Section>
 

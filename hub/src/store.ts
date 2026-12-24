@@ -455,8 +455,8 @@ interface DoorTextRow { sessionKey: string; title: string | null; subtitle: stri
 function doorTextFor(session: IvvySession, room: Room): DoorText {
   const typed = db.prepare('SELECT title, subtitle FROM door_text WHERE sessionKey = ?').get(sessionKey(session)) as DoorTextRow | undefined;
   const title = typed?.title || session.event || session.company || room.name;
-  const roomName = room.doorLabel || room.name;
-  const subtitle = typed?.subtitle === '' ? roomName : typed?.subtitle || session.sessionName || roomName;
+  // Not iVvy's session name: those are mostly set-up wording ("Main Room Temple", "Catering session").
+  const subtitle = typed?.subtitle || room.doorLabel || room.name;
   return { title, subtitle: subtitle === title ? '' : subtitle };
 }
 
@@ -475,7 +475,7 @@ export function listBookings(now: number = Date.now()): Booking[] {
       return [{
         key, roomNames: rooms.filter((r) => r.spaces.includes(space.id)).map((r) => r.name),
         startMs: s.startMs, endMs: s.endMs, event: s.event, sessionName: s.sessionName,
-        title: typed.get(key)?.title ?? null, subtitle: typed.get(key)?.subtitle ?? null,
+        title: typed.get(key)?.title || null, subtitle: typed.get(key)?.subtitle || null,
       }];
     })
     .filter((b) => b.roomNames.length > 0);
@@ -483,12 +483,12 @@ export function listBookings(now: number = Date.now()): Booking[] {
 
 const DOOR_TEXT_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Null for either goes back to iVvy's wording; an empty subtitle shows each room's own name. False if there's no such booking. */
+/** Null goes back to iVvy's event name, or to each room's own name for the subtitle. False if there's no such booking. */
 export function setBookingText(key: string, title: string | null, subtitle: string | null): boolean {
   const session = roomStatus.getSessions().find((s) => sessionKey(s) === key);
   if (!session) return false;
   db.prepare('DELETE FROM door_text WHERE sessionKey = ? OR endMs < ?').run(key, Date.now() - DOOR_TEXT_KEPT_MS);
-  if (title || subtitle !== null) db.prepare('INSERT INTO door_text (sessionKey, title, subtitle, endMs) VALUES (?,?,?,?)').run(key, title, subtitle, session.endMs);
+  if (title || subtitle) db.prepare('INSERT INTO door_text (sessionKey, title, subtitle, endMs) VALUES (?,?,?,?)').run(key, title, subtitle, session.endMs);
   return true;
 }
 
@@ -1346,11 +1346,10 @@ export function activeAnnouncementId(group: Group, now: Date = new Date()): stri
  *  2. black outside the display hours, unless its room is booked
  *  3. content forced on this screen
  *  4. its group's blackout
- *  5. the scene someone switched on
- *  6. content forced on its group
- *  7. its room's booking
- *  8. a scheduled scene
- *  9. its group's (or, without one, its own) scheduled events, then everyday content
+ *  5. content forced on its group
+ *  6. its room's booking
+ *  7. the scene someone switched on, then any scheduled scene: these stand in for everyday content
+ *  8. its group's (or, without one, its own) scheduled events, then everyday content
  */
 export function activeContentFor(device: Device, group: Group | null, now: Date = new Date()): ActiveContent {
   if (device.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
@@ -1358,16 +1357,14 @@ export function activeContentFor(device: Device, group: Group | null, now: Date 
   if (!room && !withinDisplayHours(now)) return { ids: [], kind: 'blackout', label: 'Outside display hours' };
   if (device.forcedPlaylist.length > 0) return { ids: device.forcedPlaylist, kind: 'forced', label: 'Forced' };
   if (group?.blackout) return { ids: [], kind: 'blackout', label: 'Blackout' };
-  const scenes = listScenes();
-  const activeId = getActiveSceneId();
-  const forced = sceneContent(scenes.find((s) => s.id === activeId), device, 'forced');
-  if (forced) return forced;
   if (group && group.forcedPlaylist.length > 0) return activeContentIds(group, now);
   if (room) return room;
   const { today, hhmm } = localDateTime(now);
-  for (const scene of scenes) {
-    if (!scene.schedules.some((e) => eventMatchesNow(e, today, hhmm, now.getDay()))) continue;
-    const content = sceneContent(scene, device, 'scene');
+  const scenes = listScenes();
+  const activeId = getActiveSceneId();
+  const scheduled = scenes.filter((s) => s.id !== activeId && s.schedules.some((e) => eventMatchesNow(e, today, hhmm, now.getDay())));
+  for (const scene of [...scenes.filter((s) => s.id === activeId), ...scheduled]) {
+    const content = sceneContent(scene, device);
     if (content) return content;
   }
   if (group) return activeContentIds(group, now);
@@ -1439,17 +1436,14 @@ export function getActiveSceneId(): string | null {
   return getSetting('activeSceneId') || null;
 }
 
-/** Puts a scene on now, until it's stopped. Anything forced on the screens it covers is cleared, since that would hide it. */
-export const showScene = db.transaction((id: string): boolean => {
+/** Puts a scene on now in place of everyday content, until it's stopped. Forced content and live bookings still show over it. */
+export function showScene(id: string): boolean {
   const scene = listScenes().find((s) => s.id === id);
   if (!scene) return false;
-  for (const device of listDevices()) {
-    if (device.forcedPlaylist.length > 0 && sceneContent(scene, device, 'forced')) setDeviceForcedPlaylist(device.id, []);
-  }
   setSetting('activeSceneId', id);
   recordActionEvent({ scope: 'scene', targetId: id, targetName: scene.name, action: 'forceContent', detail: scene.name });
   return true;
-});
+}
 
 export function stopScene(): void {
   const scene = listScenes().find((s) => s.id === getActiveSceneId());
@@ -1457,11 +1451,10 @@ export function stopScene(): void {
   if (scene) recordActionEvent({ scope: 'scene', targetId: scene.id, targetName: scene.name, action: 'clearForceContent', detail: null });
 }
 
-function sceneContent(scene: Scene | undefined, device: Device, kind: 'forced' | 'scene'): ActiveContent | null {
-  if (!scene) return null;
+function sceneContent(scene: Scene, device: Device): ActiveContent | null {
   const own = scene.content[`device:${device.id}`];
   const ids = own?.length ? own : device.roomId ? scene.content[`room:${device.roomId}`] : undefined;
-  return ids?.length ? { ids, kind, label: scene.name } : null;
+  return ids?.length ? { ids, kind: 'scene', label: scene.name } : null;
 }
 
 /** Drops scene content that points at something deleted. */

@@ -17,7 +17,7 @@ interface Target { key: string; name: string; screens: Device[] }
 const scheduleLabel = (s: SceneSchedule) => whenLabel({ ...s, name: '', libIds: [] });
 
 export function ScenesScreen({ app }: { app: AppState }) {
-  const { scenesData: { scenes, activeId }, roomsData: { rooms }, devices, addScene, deleteScene, setActiveScene } = app;
+  const { scenesData: { scenes, activeId }, roomsData: { rooms }, devices, groups, addScene, deleteScene, setActiveScene } = app;
   const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
 
@@ -30,12 +30,12 @@ export function ScenesScreen({ app }: { app: AppState }) {
 
   const askShow = (scene: Scene) => {
     const covered = targets.filter((t) => scene.content[t.key]?.length && t.screens.length > 0).flatMap((t) => t.screens);
-    const replaced = covered.filter((d) => d.forcedPlaylist.length > 0).length;
+    const overridden = covered.filter((d) => d.forcedPlaylist.length > 0 || groups.some((g) => g.id === d.groupId && g.forcedPlaylist.length > 0)).length;
     setPending({
       title: `Show ${scene.name} now?`, confirmLabel: 'Show scene', devices: covered, warnOffline: true,
-      message: 'These screens show the scene until you stop it, even over a live booking.',
+      message: 'The scene replaces everyday content on these screens until you stop it. Rooms booked in iVvy still show their event.',
       note: [
-        replaced > 0 && `${replaced} of them ${replaced === 1 ? 'has its' : 'have their'} own override, which this replaces.`,
+        overridden > 0 && `${overridden} of them ${overridden === 1 ? 'has an override, which stays' : 'have an override, which stays'} on until you stop it on Home.`,
         outsideDisplayHours(app.displayHours) && `It's outside the display hours, so screens stay black until ${app.displayHours!.start}.`,
       ].filter(Boolean).join(' ') || undefined,
       onConfirm: () => setActiveScene(scene),
@@ -75,7 +75,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
               <button type="button" className="btn btn-primary" onClick={() => void create({ name: `Scene ${scenes.length + 1}`, content: {}, schedules: [] })}><Icon name="plus" size={16} /> New scene</button>
             </div>
           </div>
-          <p className="schedule-note">A scene sets what every room shows in one go. Show it now to take over the screens, or schedule it to replace everyday content.</p>
+          <p className="schedule-note">A scene sets what every room shows in one go. It replaces everyday content, either now or on a schedule. Rooms booked in iVvy still show their event.</p>
           {scenes.length === 0 ? (
             <div className="empty-state">
               <Icon name="layers" size={30} />
@@ -163,7 +163,7 @@ function SceneEditor({ app, scene, targets, active, showButton, onBack, onDelete
         <label htmlFor="scene-name">Scene name</label>
         <input className="input" id="scene-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
       </div>
-      {active && <div className="scene-banner" role="status"><Icon name="layers" size={18} /> This scene is on now, so changes show straight away.</div>}
+      {active && <div className="scene-banner" role="status"><Icon name="layers" size={18} /> This scene is on now, so changes show straight away. Rooms booked in iVvy show their event until it ends.</div>}
 
       <section className="group-section">
         <div className="group-head">

@@ -202,15 +202,13 @@ test('deleted rooms are not seeded again', () => {
   assert.ok(db.prepare("SELECT 1 FROM settings WHERE key = 'roomsSeeded'").get());
 });
 
-test('the door shows the event and what the room is used for, and both can be corrected', () => {
+test('the door shows the event and the room name, and both can be changed for a booking', () => {
   const room = roomNamed('Abbey Room');
   const device = store.pairDevice({ name: 'S', ip: '', groupId: null, kind: 'browser' });
   store.setDeviceRoom(device.id, room.id);
   const door = () => { const { title, subtitle } = store.getPlayerState(device.id)!.items[0]; return [title, subtitle]; };
   roomStatus.setSessionsForTest([session('Abbey Room')]);
-  assert.deepEqual(door(), ['Example Event', 'Main Meeting']);
-  roomStatus.setSessionsForTest([session('Abbey Room', { sessionName: '' })]);
-  assert.deepEqual(door(), ['Example Event', 'Abbey Room'], 'no use given: the room name');
+  assert.deepEqual(door(), ['Example Event', 'Abbey Room'], "not iVvy's session name");
   store.updateRoom(room.id, { doorLabel: 'Abbey Suite' });
   assert.deepEqual(door(), ['Example Event', 'Abbey Suite']);
   const [booking] = store.listBookings();
@@ -218,15 +216,9 @@ test('the door shows the event and what the room is used for, and both can be co
   assert.equal(store.setBookingText(booking.key, 'Corrected', 'Registration'), true);
   assert.deepEqual(door(), ['Corrected', 'Registration']);
   store.updateRoom(room.id, { doorLabel: null });
-  roomStatus.setSessionsForTest([session('Abbey Room')]);
-  store.setBookingText(booking.key, null, '');
-  assert.deepEqual(door(), ['Example Event', 'Abbey Room'], "an empty use shows the room's name, not iVvy's wording");
-  assert.equal(store.listBookings()[0].subtitle, '');
   store.setBookingText(booking.key, null, null);
-  assert.deepEqual(door(), ['Example Event', 'Main Meeting']);
-  store.updateRoom(room.id, { doorLabel: 'Abbey Suite' });
-  roomStatus.setSessionsForTest([session('Abbey Room', { sessionName: '' })]);
-  assert.deepEqual(door(), ['Example Event', 'Abbey Suite']);
+  assert.deepEqual(door(), ['Example Event', 'Abbey Room']);
+  assert.equal(store.listBookings()[0].subtitle, null);
   assert.equal(store.setBookingText('gone', 'x', null), false);
   roomStatus.setSessionsForTest([session('Abbey Room', { visible: false })]);
   assert.equal(store.getPlayerState(device.id)!.items.length, 0);
@@ -254,7 +246,7 @@ test('display hours: black outside them, even when forced, except while the room
   assert.equal(at('03:00'), 'default');
 });
 
-test('scenes: scheduled ones sit under a booking, one switched on sits over it', () => {
+test('scenes stand in for everyday content: under bookings and anything forced', () => {
   const [def, a, b, own] = ['default', 'a', 'b', 'own'].map(image);
   const room = roomNamed('Abbey Room');
   const always = { id: 'x', start: '2000-01-01', end: '2999-01-01' };
@@ -270,21 +262,26 @@ test('scenes: scheduled ones sit under a booking, one switched on sits over it',
   assert.deepEqual(shown(), ['room', 'booking']);
   store.setDeviceForcedPlaylist(device.id, [own]);
   assert.equal(store.showScene(scene.id), true);
-  assert.deepEqual(shown(), ['forced', a], 'switching a scene on replaces what was forced before');
-  store.setDeviceForcedPlaylist(device.id, [own]);
-  assert.deepEqual(shown(), ['forced', own], 'and one screen can then be changed on its own');
+  assert.deepEqual(shown(), ['forced', own], 'forced content stays');
   store.setDeviceForcedPlaylist(device.id, []);
+  assert.deepEqual(shown(), ['room', 'booking'], 'so does the booking');
+  roomStatus.setSessionsForTest([]);
+  store.updateScene(scene.id, { schedules: [] });
+  const other = store.addScene({ name: 'Other', content: { [`room:${room.id}`]: [def] }, schedules: [always] });
+  assert.deepEqual(shown(), ['scene', a], 'the one switched on beats a scheduled one');
   store.updateScene(scene.id, { content: { [`room:${room.id}`]: [a], [`device:${device.id}`]: [b] } });
-  assert.deepEqual(shown(), ['forced', b], "a screen's own entry beats its room's");
+  assert.deepEqual(shown(), ['scene', b], "a screen's own entry beats its room's");
   assert.deepEqual(store.libraryUsage()[b], ['Logo (scene)']);
   store.removeLibraryItem(b);
-  assert.deepEqual(shown(), ['forced', a]);
+  assert.deepEqual(shown(), ['scene', a]);
   store.stopScene();
-  assert.deepEqual(shown(), ['room', 'booking']);
+  assert.deepEqual(shown(), ['scene', def]);
+  store.removeScene(other.id);
+  assert.deepEqual(shown(), ['default', def]);
   store.showScene(scene.id);
   store.removeScene(scene.id);
   assert.equal(store.getActiveSceneId(), null);
-  assert.deepEqual(shown(), ['room', 'booking']);
+  assert.deepEqual(shown(), ['default', def]);
 });
 
 test('scenes and display hours survive a backup; the scene that was on does not', () => {

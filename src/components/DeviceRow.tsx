@@ -168,7 +168,7 @@ export function DeviceRow(props: DeviceRowProps) {
           )}
           {device.blackout && <span className="tag tag-warning">Blackout</span>}
           {isOverridden && <span className="tag tag-accent">Override</span>}
-          {!isOverridden && showing && (showing.kind === 'forced' || showing.kind === 'scene') && !device.groupId && <span className="tag tag-accent">Scene: {showing.label}</span>}
+          {showing?.kind === 'scene' && !device.groupId && <span className="tag tag-accent">Scene: {showing.label}</span>}
           {device.usbOverrideActive && <span className="tag tag-accent">USB</span>}
           {device.roomStatus?.live && device.roomStatus.liveUntil !== null && (
             <span className="tag tag-accent" title={device.roomStatus.event ?? undefined}>Live until {venueTime(device.roomStatus.liveUntil)}</span>

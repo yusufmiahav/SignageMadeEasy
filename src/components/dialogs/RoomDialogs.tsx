@@ -72,7 +72,7 @@ export function RoomDialog({ app, room, onClose }: { app: AppState; room?: Room;
       <div className="field">
         <label htmlFor="room-door">Second line on the door</label>
         <input className="input" id="room-door" maxLength={200} placeholder={name.trim() || 'Room name'} value={doorLabel} onChange={(e) => setDoorLabel(e.target.value)} />
-        <span className="text-muted" style={{ fontSize: 12 }}>Only used when iVvy doesn't say what the room is being used for. Blank shows the room's name.</span>
+        <span className="text-muted" style={{ fontSize: 12 }}>Shown under the event's name, unless you type a use for that booking. Blank shows the room's name.</span>
       </div>
       <TimingFields lead={lead} trail={trail} onLead={setLead} onTrail={setTrail} />
       {room && (
@@ -144,12 +144,13 @@ export function RoomTimingDialog({ app, rooms, onClose }: { app: AppState; rooms
 export function BookingTextDialog({ app, booking, onClose }: { app: AppState; booking: Booking; onClose: () => void }) {
   const [title, setTitle] = useState(booking.title ?? '');
   const [subtitle, setSubtitle] = useState(booking.subtitle ?? '');
-  const [useRoomName, setUseRoomName] = useState(booking.subtitle === '');
   const [busy, setBusy] = useState(false);
+  const rooms = app.roomsData.rooms.filter((r) => booking.roomNames.includes(r.name));
+  const usual = rooms.length === 1 ? rooms[0].doorLabel || rooms[0].name : "Each room's own name";
 
   const save = async () => {
     setBusy(true);
-    const ok = await app.setBookingText(booking.key, title.trim() || null, useRoomName ? '' : subtitle.trim() || null);
+    const ok = await app.setBookingText(booking.key, title.trim() || null, subtitle.trim() || null);
     setBusy(false);
     if (ok) onClose();
   };
@@ -163,12 +164,15 @@ export function BookingTextDialog({ app, booking, onClose }: { app: AppState; bo
       </div>
       <div className="field">
         <label htmlFor="door-subtitle">Use of the room</label>
-        <input className="input" id="door-subtitle" maxLength={200} placeholder={useRoomName ? (booking.roomNames.length === 1 ? booking.roomNames[0] : "Each room's own name") : booking.sessionName || 'Room name'} value={useRoomName ? '' : subtitle} disabled={useRoomName} onChange={(e) => setSubtitle(e.target.value)} />
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34, fontSize: 14, cursor: 'pointer' }}>
-          <input type="checkbox" checked={useRoomName} onChange={(e) => setUseRoomName(e.target.checked)} /> Show the room's name instead
-        </label>
+        <input className="input" id="door-subtitle" maxLength={200} placeholder={usual} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
+        {booking.sessionName && subtitle !== booking.sessionName && (
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 13 }}>
+            <span className="text-muted">iVvy calls it “{booking.sessionName}”</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSubtitle(booking.sessionName)}>Use this</button>
+          </div>
+        )}
       </div>
-      <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Leave a box blank to use the wording from iVvy, shown in grey. This only changes this booking, and doesn't change iVvy.</p>
+      <p className="dialog-body text-muted" style={{ margin: 0, fontSize: 13 }}>Leave a box blank to show the wording in grey. This only changes this booking, and doesn't change iVvy.</p>
       <div className="dialog-actions">
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>

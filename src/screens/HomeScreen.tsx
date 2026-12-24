@@ -469,7 +469,7 @@ export function HomeScreen({
       {activeScene && (
         <div className="scene-banner" role="status">
           <Icon name="layers" size={18} />
-          <div style={{ flex: 1 }}><strong>{activeScene.name}</strong> is on, over everyday content and bookings.</div>
+          <div style={{ flex: 1 }}><strong>{activeScene.name}</strong> is on instead of everyday content. Booked rooms still show their event.</div>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void app.setActiveScene(null)}>Stop scene</button>
         </div>
       )}

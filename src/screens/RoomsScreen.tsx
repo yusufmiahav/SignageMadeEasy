@@ -190,10 +190,10 @@ export function RoomsScreen({ app, onPreviewContent, onOpenSettings }: RoomsScre
                 <div className="device-row-main">
                   <div className="device-row-title">
                     <button type="button" className="folder-open device-row-name" onClick={() => setBookingKey(b.key)}>{b.title ?? (b.event || 'No event name')}</button>
-                    {(b.title || b.subtitle !== null) && <span className="tag tag-neutral">Edited</span>}
+                    {(b.title || b.subtitle) && <span className="tag tag-neutral">Edited</span>}
                   </div>
                   <div className="device-row-meta">
-                    <span className="truncate">{(b.subtitle ?? b.sessionName) || 'Room name'}</span>
+                    <span className="truncate">{b.subtitle ?? 'Room name'}</span>
                     <span className="truncate">{b.roomNames.join(', ')}</span>
                   </div>
                 </div>
