@@ -342,11 +342,12 @@ This branch is that hub's own version, kept apart from the main one. It adds:
 - **Display hours**: screens are black outside them (07:00–19:00 until changed), unless the
   room's booking is still running.
 - **Scenes**: content for every room at once, by room, so one can be set up before its screen
-  is connected. A scene stands in for everyday content, so it never covers a booking.
+  is connected. Using one replaces its screens' everyday content; a scheduled
+  one stands in for it while it lasts. Neither covers a booking.
   "Record current screens" saves everyone's current everyday content as a new scene.
 
 What wins, highest first: a screen's blackout, display hours, content forced on the
-screen or its group, a live booking, a scene (switched on or scheduled), scheduled events,
+screen or its group, a live booking, a scheduled scene, scheduled events,
 everyday content. The full order is on `activeContentFor` in `src/store.ts`.
 
 To use it through a Cloudflare tunnel as well, put a login in front of that address (Cloudflare

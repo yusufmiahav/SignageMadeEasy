@@ -1348,7 +1348,7 @@ export function activeAnnouncementId(group: Group, now: Date = new Date()): stri
  *  4. its group's blackout
  *  5. content forced on its group
  *  6. its room's booking
- *  7. the scene someone switched on, then any scheduled scene: these stand in for everyday content
+ *  7. a scheduled scene, which stands in for everyday content while it lasts
  *  8. its group's (or, without one, its own) scheduled events, then everyday content
  */
 export function activeContentFor(device: Device, group: Group | null, now: Date = new Date()): ActiveContent {
@@ -1360,12 +1360,10 @@ export function activeContentFor(device: Device, group: Group | null, now: Date 
   if (group && group.forcedPlaylist.length > 0) return activeContentIds(group, now);
   if (room) return room;
   const { today, hhmm } = localDateTime(now);
-  const scenes = listScenes();
-  const activeId = getActiveSceneId();
-  const scheduled = scenes.filter((s) => s.id !== activeId && s.schedules.some((e) => eventMatchesNow(e, today, hhmm, now.getDay())));
-  for (const scene of [...scenes.filter((s) => s.id === activeId), ...scheduled]) {
-    const content = sceneContent(scene, device);
-    if (content) return content;
+  for (const scene of listScenes()) {
+    if (!scene.schedules.some((e) => eventMatchesNow(e, today, hhmm, now.getDay()))) continue;
+    const ids = sceneContent(scene, device);
+    if (ids) return { ids, kind: 'scene', label: scene.name };
   }
   if (group) return activeContentIds(group, now);
   const event = device.events.find((e) => eventMatchesNow(e, today, hhmm, now.getDay()));
@@ -1428,33 +1426,38 @@ export function updateScene(id: string, changes: Partial<Omit<Scene, 'id'>>): Sc
 }
 
 export function removeScene(id: string): void {
-  if (getActiveSceneId() === id) stopScene();
   db.prepare('DELETE FROM scenes WHERE id = ?').run(id);
 }
 
-export function getActiveSceneId(): string | null {
-  return getSetting('activeSceneId') || null;
-}
-
-/** Puts a scene on now in place of everyday content, until it's stopped. Forced content and live bookings still show over it. */
-export function showScene(id: string): boolean {
+/**
+ * Makes a scene the everyday content of every screen in it. Nothing is left "on": it can be edited or replaced like
+ * any other everyday content. A group's screens share theirs, so the group only changes if the scene has the same
+ * content for all of them. Returns the names of screens left alone for that reason, or null if there's no such scene.
+ */
+export const applyScene = db.transaction((id: string): string[] | null => {
   const scene = listScenes().find((s) => s.id === id);
-  if (!scene) return false;
-  setSetting('activeSceneId', id);
+  if (!scene) return null;
+  const devices = listDevices();
+  for (const device of devices.filter((d) => !d.groupId)) {
+    const ids = sceneContent(scene, device);
+    if (ids) setDeviceDefaultPlaylist(device.id, ids);
+  }
+  const skipped: string[] = [];
+  for (const group of listGroups()) {
+    const members = devices.filter((d) => d.groupId === group.id);
+    const contents = members.map((d) => sceneContent(scene, d));
+    if (!contents.some(Boolean)) continue;
+    if (contents[0] && new Set(contents.map((c) => JSON.stringify(c))).size === 1) setDefaultPlaylist(group.id, contents[0]);
+    else skipped.push(...members.filter((_, i) => contents[i]).map((d) => d.name));
+  }
   recordActionEvent({ scope: 'scene', targetId: id, targetName: scene.name, action: 'forceContent', detail: scene.name });
-  return true;
-}
+  return skipped;
+});
 
-export function stopScene(): void {
-  const scene = listScenes().find((s) => s.id === getActiveSceneId());
-  setSetting('activeSceneId', '');
-  if (scene) recordActionEvent({ scope: 'scene', targetId: scene.id, targetName: scene.name, action: 'clearForceContent', detail: null });
-}
-
-function sceneContent(scene: Scene, device: Device): ActiveContent | null {
+function sceneContent(scene: Scene, device: Device): string[] | null {
   const own = scene.content[`device:${device.id}`];
   const ids = own?.length ? own : device.roomId ? scene.content[`room:${device.roomId}`] : undefined;
-  return ids?.length ? { ids, kind: 'scene', label: scene.name } : null;
+  return ids?.length ? ids : null;
 }
 
 /** Drops scene content that points at something deleted. */
@@ -1638,12 +1641,11 @@ export const restoreBackup = db.transaction((backup: Pick<Backup, 'library' | 'g
   }
   const restoredLibIds = new Set(backup.library.map((item) => item.id));
   dropFromLivePlaylists((libId) => !restoredLibIds.has(libId));
-  // Same for scenes. Whichever one was on is switched off, like the rest of the live state.
+  // Same for scenes.
   if (backup.scenes) {
     db.prepare('DELETE FROM scenes').run();
     for (const { id, ...scene } of backup.scenes) addScene(scene, id);
   }
-  setSetting('activeSceneId', '');
   filterScenes((_target, libId) => restoredLibIds.has(libId));
   if (backup.displayHours) setDisplayHours(backup.displayHours);
   const roomIds = new Set(listRooms().map((room) => room.id));

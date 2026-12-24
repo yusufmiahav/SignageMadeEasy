@@ -901,11 +901,11 @@ class LocalStoreClient implements SignageApiClient {
   async setRoomFeedUrl() { return needsHub(); }
   async testRoomFeed() { return needsHub(); }
   async setBookingText() { return needsHub(); }
-  async getScenes() { return { scenes: [], activeId: null }; }
+  async getScenes() { return { scenes: [] }; }
   async addScene() { return needsHub(); }
   async updateScene() { return needsHub(); }
   async deleteScene() { return needsHub(); }
-  async setActiveScene() { return needsHub(); }
+  async applyScene() { return needsHub(); }
   async setDisplayHours() { return needsHub(); }
 
   // ---- Settings ----

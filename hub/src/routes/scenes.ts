@@ -48,7 +48,7 @@ function readScene(body: Record<string, unknown>): Partial<Omit<Scene, 'id'>> | 
 }
 
 scenesRouter.get('/', (_req, res) => {
-  res.json({ scenes: store.listScenes(), activeId: store.getActiveSceneId() });
+  res.json({ scenes: store.listScenes() });
 });
 
 scenesRouter.post('/', (req, res) => {
@@ -58,13 +58,10 @@ scenesRouter.post('/', (req, res) => {
   res.status(201).json(store.addScene({ content: {}, schedules: [], ...input, name: input.name }));
 });
 
-// Which scene is on now, or null for none. Before /:id, which would otherwise match it.
-scenesRouter.put('/active', (req, res) => {
-  const { id } = req.body ?? {};
-  if (id === null) store.stopScene();
-  else if (typeof id !== 'string') return res.status(400).json({ error: 'id must be a scene id or null' });
-  else if (!store.showScene(id)) return res.status(404).json({ error: 'That scene no longer exists' });
-  res.status(204).end();
+scenesRouter.post('/:id/apply', (req, res) => {
+  const skipped = store.applyScene(req.params.id);
+  if (!skipped) return res.status(404).json({ error: 'That scene no longer exists' });
+  res.json({ skipped });
 });
 
 scenesRouter.patch('/:id', (req, res) => {

@@ -170,8 +170,8 @@ export interface SignageApiClient {
   addScene(input: Omit<Scene, 'id'>): Promise<Scene>;
   updateScene(id: string, changes: Partial<Omit<Scene, 'id'>>): Promise<void>;
   deleteScene(id: string): Promise<void>;
-  /** Puts a scene on now, until stopped with `null`. */
-  setActiveScene(id: string | null): Promise<void>;
+  /** Makes a scene the everyday content of its screens. `skipped`: screens left alone because their group's other screens would have changed too. */
+  applyScene(id: string): Promise<{ skipped: string[] }>;
   setDisplayHours(hours: DisplayHours): Promise<void>;
 
   /** Files a standalone screen under a Location, or `null` to un-file it — meaningless while the screen belongs to a group (its Location comes from the group instead). */

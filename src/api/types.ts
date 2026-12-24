@@ -303,7 +303,7 @@ export interface Scene {
   schedules: SceneSchedule[];
 }
 
-export interface ScenesData { scenes: Scene[]; activeId: string | null }
+export interface ScenesData { scenes: Scene[] }
 
 /** Screens are black outside these times, unless their room is booked. */
 export interface DisplayHours { enabled: boolean; start: string; end: string }

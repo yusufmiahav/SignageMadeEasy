@@ -133,7 +133,6 @@ export function HomeScreen({
   const [editingIps, setEditingIps] = useState<Device[] | null>(null);
   const [choosingRoom, setChoosingRoom] = useState<Device[] | null>(null);
   const { rooms } = app.roomsData;
-  const activeScene = app.scenesData.scenes.find((s) => s.id === app.scenesData.activeId);
 
   const libraryById = new Map(library.map((item) => [item.id, item]));
   const hasSecondOutput = (device: Device) => devices.some((d) => d.ip === device.ip && d.outputIndex === 2);
@@ -466,14 +465,6 @@ export function HomeScreen({
           <Icon name="moon" size={18} />
           <div style={{ flex: 1 }}><strong>All screens are blacked out.</strong></div>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void blackoutAllScreens(false)}>End blackout</button>
-        </div>
-      )}
-
-      {activeScene && (
-        <div className="scene-banner" role="status">
-          <Icon name="layers" size={18} />
-          <div style={{ flex: 1 }}><strong>{activeScene.name}</strong> is on instead of everyday content. Booked rooms still show their event.</div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void app.setActiveScene(null)}>Stop scene</button>
         </div>
       )}
 

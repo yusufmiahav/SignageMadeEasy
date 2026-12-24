@@ -87,7 +87,7 @@ export function ScheduleEditor({ target, libraryById, actions, onBack }: Schedul
           </div>
           {target.active.kind === 'room' && <p className="schedule-note">This room is booked, so its door shows the booking. The schedule carries on when the booking ends.</p>}
           {outsideHours && <p className="schedule-note">It's outside the display hours set on the Schedule page.</p>}
-          {target.active.kind === 'scene' && <p className="schedule-note">A scene is on. This schedule carries on when it ends.</p>}
+          {target.active.kind === 'scene' && <p className="schedule-note">A scheduled scene is on. This schedule carries on when it ends.</p>}
           {overridden && <p className="schedule-note">This schedule is on hold. It carries on when you end the {target.active.kind === 'forced' ? 'override' : 'blackout'} on Home.</p>}
         </div>
       </div>

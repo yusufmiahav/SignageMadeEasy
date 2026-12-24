@@ -16,9 +16,11 @@ interface Target { key: string; name: string; screens: Device[] }
 
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
+const everydayIds = (d: Device, groups: Group[]) => groups.find((g) => g.id === d.groupId)?.defaultPlaylist ?? d.defaultPlaylist;
+
 /** Each screen's everyday content as scene content: by room, unless a room's screens differ. */
 function everydayContent(targets: Target[], groups: Group[]): Scene['content'] {
-  const everyday = (d: Device) => groups.find((g) => g.id === d.groupId)?.defaultPlaylist ?? d.defaultPlaylist;
+  const everyday = (d: Device) => everydayIds(d, groups);
   const content: Scene['content'] = {};
   for (const { key, screens } of targets) {
     if (screens.length === 0) continue;
@@ -32,7 +34,7 @@ function everydayContent(targets: Target[], groups: Group[]): Scene['content'] {
 const scheduleLabel = (s: SceneSchedule) => whenLabel({ ...s, name: '', libIds: [] });
 
 export function ScenesScreen({ app }: { app: AppState }) {
-  const { scenesData: { scenes, activeId }, roomsData: { rooms }, devices, groups, addScene, deleteScene, setActiveScene } = app;
+  const { scenesData: { scenes }, roomsData: { rooms }, devices, groups, addScene, deleteScene, applyScene } = app;
   const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<Omit<BatchConfirmDialogProps, 'onClose'> | null>(null);
 
@@ -49,22 +51,29 @@ export function ScenesScreen({ app }: { app: AppState }) {
   });
   const opened = scenes.find((s) => s.id === openId);
 
-  const askShow = (scene: Scene) => {
-    const covered = targetsFor(scene).filter((t) => scene.content[t.key]?.length && t.screens.length > 0).flatMap((t) => t.screens);
+  const coveredBy = (scene: Scene) => targetsFor(scene).filter((t) => scene.content[t.key]?.length).flatMap((t) => t.screens.map((d) => ({ device: d, ids: scene.content[t.key] })));
+  /** Every screen in the scene already has it as everyday content. */
+  const inUse = (scene: Scene) => { const covered = coveredBy(scene); return covered.length > 0 && covered.every(({ device, ids }) => sameIds(everydayIds(device, groups), ids)); };
+
+  const askApply = (scene: Scene) => {
+    const covered = coveredBy(scene).map((c) => c.device);
     const overridden = covered.filter((d) => d.forcedPlaylist.length > 0 || groups.some((g) => g.id === d.groupId && g.forcedPlaylist.length > 0)).length;
+    // Something would be lost for good unless a scene already holds what these screens show now.
+    const saved = scenes.some((s) => { const held = new Map(coveredBy(s).map((c) => [c.device.id, c.ids])); return covered.every((d) => sameIds(everydayIds(d, groups), held.get(d.id) ?? [])); });
     setPending({
-      title: `Show ${scene.name} now?`, confirmLabel: 'Show scene', devices: covered, warnOffline: true,
-      message: 'The scene replaces everyday content on these screens until you stop it. Rooms booked in iVvy still show their event.',
+      title: `Use ${scene.name}?`, confirmLabel: 'Replace everyday content', devices: covered, warnOffline: true,
+      message: 'This replaces the everyday content on these screens. You can change it afterwards on Schedule, or use another scene. Rooms booked in iVvy still show their event.',
       note: [
+        !saved && 'What they have now isn\'t saved in a scene. To be able to go back to it, cancel and press Record current screens first.',
         overridden > 0 && `${overridden} of them ${overridden === 1 ? 'has an override, which stays' : 'have an override, which stays'} on until you stop it on Home.`,
         outsideDisplayHours(app.displayHours) && `It's outside the display hours, so screens stay black until ${app.displayHours!.start}.`,
       ].filter(Boolean).join(' ') || undefined,
-      onConfirm: () => setActiveScene(scene),
+      onConfirm: () => applyScene(scene),
     });
   };
   const askDelete = (scene: Scene) => setPending({
     title: `Delete ${scene.name}?`, confirmLabel: 'Delete scene', danger: true, noun: 'scene', rows: [{ id: scene.id, label: scene.name }],
-    message: 'Its screens go back to their normal content. Nothing is deleted from your library.',
+    message: 'Screens keep the content they have now, and nothing is deleted from your library. Any schedule for this scene goes too.',
     onConfirm: async () => { if (await deleteScene(scene.id)) setOpenId(null); },
   });
   const create = async (input: Omit<Scene, 'id'>) => {
@@ -78,9 +87,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
     for (let n = 2; scenes.some((s) => s.name === name); n++) name = `${base} (${n})`;
     void create({ name, content: everyday, schedules: [] });
   };
-  const showButton = (scene: Scene) => (scene.id === activeId
-    ? <button type="button" className="btn btn-primary btn-sm" onClick={() => void setActiveScene(null)}><Icon name="x" size={14} /> Stop</button>
-    : <button type="button" className="btn btn-secondary btn-sm" disabled={Object.keys(scene.content).length === 0} onClick={() => askShow(scene)}><Icon name="monitor" size={14} /> Show now</button>);
+  const applyButton = (scene: Scene) => <button type="button" className="btn btn-secondary btn-sm" disabled={coveredBy(scene).length === 0} onClick={() => askApply(scene)}><Icon name="monitor" size={14} /> Use scene</button>;
 
   return (
     <div className="home schedule">
@@ -90,8 +97,8 @@ export function ScenesScreen({ app }: { app: AppState }) {
           app={app}
           scene={opened}
           targets={targetsFor(opened)}
-          active={opened.id === activeId}
-          showButton={showButton(opened)}
+          inUse={inUse(opened)}
+          applyButton={applyButton(opened)}
           onBack={() => setOpenId(null)}
           onDelete={() => askDelete(opened)}
         />
@@ -104,7 +111,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
               <button type="button" className="btn btn-primary" onClick={() => void create({ name: `Scene ${scenes.length + 1}`, content: {}, schedules: [] })}><Icon name="plus" size={16} /> New scene</button>
             </div>
           </div>
-          <p className="schedule-note">A scene sets what every room shows in one go. It replaces everyday content, either now or on a schedule. Rooms booked in iVvy still show their event.</p>
+          <p className="schedule-note">A scene sets what every room shows in one go. Use one to replace everyday content on its screens, or schedule it to stand in for a while. Rooms booked in iVvy still show their event.</p>
           {scenes.length === 0 ? (
             <div className="empty-state">
               <Icon name="layers" size={30} />
@@ -121,7 +128,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
                     <div className="device-row-main">
                       <div className="device-row-title">
                         <button type="button" className="folder-open device-row-name" onClick={() => setOpenId(scene.id)}>{scene.name}</button>
-                        {scene.id === activeId && <span className="tag tag-accent">On now</span>}
+                        {inUse(scene) && <span className="tag tag-accent">In use</span>}
                       </div>
                       <div className="device-row-meta">
                         <span>{set.length} room{set.length === 1 ? '' : 's'}, {connected} with a screen</span>
@@ -129,7 +136,7 @@ export function ScenesScreen({ app }: { app: AppState }) {
                       </div>
                     </div>
                     <div className="device-row-controls">
-                      {showButton(scene)}
+                      {applyButton(scene)}
                       <Menu
                         label={`More actions for ${scene.name}`}
                         compact
@@ -157,14 +164,14 @@ interface SceneEditorProps {
   app: AppState;
   scene: Scene;
   targets: Target[];
-  active: boolean;
-  showButton: ReactNode;
+  inUse: boolean;
+  applyButton: ReactNode;
   onBack: () => void;
   onDelete: () => void;
 }
 
 /** One scene: what each room shows, and when it comes on by itself. Every change saves straight away. */
-function SceneEditor({ app, scene, targets, active, showButton, onBack, onDelete }: SceneEditorProps) {
+function SceneEditor({ app, scene, targets, inUse, applyButton, onBack, onDelete }: SceneEditorProps) {
   const { updateScene, library } = app;
   const [name, setName] = useState(scene.name);
   // Which rooms the open content picker is for.
@@ -184,7 +191,7 @@ function SceneEditor({ app, scene, targets, active, showButton, onBack, onDelete
       <div className="page-head">
         <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}><Icon name="chevronLeft" size={16} /> Scenes</button>
         <div className="page-head-actions">
-          {showButton}
+          {applyButton}
           <Menu label="More actions for this scene" compact entries={[{ label: 'Delete scene…', icon: 'trash', danger: true, onSelect: onDelete }]} />
         </div>
       </div>
@@ -192,14 +199,14 @@ function SceneEditor({ app, scene, targets, active, showButton, onBack, onDelete
         <label htmlFor="scene-name">Scene name</label>
         <input className="input" id="scene-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
       </div>
-      {active && <div className="scene-banner" role="status"><Icon name="layers" size={18} /> This scene is on now, so changes show straight away. Rooms booked in iVvy show their event until it ends.</div>}
+      {inUse && <div className="scene-banner" role="status"><Icon name="layers" size={18} /> The screens are using this scene. After changing it here, press Use scene again to update them.</div>}
 
       <section className="group-section">
         <div className="group-head">
-          <div className="group-head-title"><h2>When it comes on</h2></div>
+          <div className="group-head-title"><h2>Schedule</h2></div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setScheduling({})}><Icon name="plus" size={14} /> Add schedule</button>
         </div>
-        {scene.schedules.length === 0 ? <p className="schedule-empty text-muted">Not scheduled. It only shows when you press Show now.</p> : (
+        {scene.schedules.length === 0 ? <p className="schedule-empty text-muted">Not scheduled. Add one to show this scene for set days or times, after which screens go back to their everyday content.</p> : (
           <div className="device-list">
             {scene.schedules.map((s) => (
               <div key={s.id} className="device-row schedule-item-row">

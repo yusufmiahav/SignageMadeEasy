@@ -32,7 +32,7 @@ export function SceneScheduleDialog({ sceneName, editing, onSave, onClose }: { s
 
   return (
     <DialogShell title={`Schedule ${sceneName}`} onClose={onClose}>
-      <p className="dialog-body" style={{ margin: 0 }}>Shows this scene instead of everyday content at these times. Live bookings still show their event name.</p>
+      <p className="dialog-body" style={{ margin: 0 }}>Shows this scene at these times, then goes back to everyday content. Live bookings still show their event name.</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div className="field">
           <label htmlFor="scene-start">From</label>

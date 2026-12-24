@@ -1004,8 +1004,8 @@ export function SettingsScreen({
                         <strong>{e.targetName}</strong> ({e.scope === 'device' ? 'screen' : e.scope}) —{' '}
                         {e.action === 'blackout' && 'Blackout'}
                         {e.action === 'clearBlackout' && 'Blackout cleared'}
-                        {e.action === 'forceContent' && (e.scope === 'scene' ? 'Scene on' : `Forced: ${e.detail}`)}
-                        {e.action === 'clearForceContent' && (e.scope === 'scene' ? 'Scene stopped' : 'Forced content cleared')}
+                        {e.action === 'forceContent' && (e.scope === 'scene' ? 'Now everyday content' : `Forced: ${e.detail}`)}
+                        {e.action === 'clearForceContent' && 'Forced content cleared'}
                       </span>
                       <span className="text-muted" style={{ flexShrink: 0 }}>{new Date(e.triggeredAt).toLocaleString()}</span>
                     </div>

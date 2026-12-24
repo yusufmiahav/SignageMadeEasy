@@ -246,7 +246,7 @@ test('display hours: black outside them, even when forced, except while the room
   assert.equal(at('03:00'), 'default');
 });
 
-test('scenes stand in for everyday content: under bookings and anything forced', () => {
+test('scenes: a scheduled one stands in for everyday content, using one replaces it', () => {
   const [def, a, b, own] = ['default', 'a', 'b', 'own'].map(image);
   const room = roomNamed('Abbey Room');
   const always = { id: 'x', start: '2000-01-01', end: '2999-01-01' };
@@ -261,39 +261,50 @@ test('scenes stand in for everyday content: under bookings and anything forced',
   roomStatus.setSessionsForTest([session('Abbey Room')]);
   assert.deepEqual(shown(), ['room', 'booking']);
   store.setDeviceForcedPlaylist(device.id, [own]);
-  assert.equal(store.showScene(scene.id), true);
+  assert.deepEqual(shown(), ['forced', own]);
+  assert.deepEqual(store.applyScene(scene.id), []);
   assert.deepEqual(shown(), ['forced', own], 'forced content stays');
   store.setDeviceForcedPlaylist(device.id, []);
   assert.deepEqual(shown(), ['room', 'booking'], 'so does the booking');
   roomStatus.setSessionsForTest([]);
   store.updateScene(scene.id, { schedules: [] });
-  const other = store.addScene({ name: 'Other', content: { [`room:${room.id}`]: [def] }, schedules: [always] });
-  assert.deepEqual(shown(), ['scene', a], 'the one switched on beats a scheduled one');
+  assert.deepEqual(shown(), ['default', a], 'it is now plain everyday content');
   store.updateScene(scene.id, { content: { [`room:${room.id}`]: [a], [`device:${device.id}`]: [b] } });
-  assert.deepEqual(shown(), ['scene', b], "a screen's own entry beats its room's");
+  assert.deepEqual(shown(), ['default', a], 'editing the scene changes nothing until it is used again');
+  store.applyScene(scene.id);
+  assert.deepEqual(shown(), ['default', b], "a screen's own entry beats its room's");
+  store.setDeviceDefaultPlaylist(device.id, [def]);
+  assert.deepEqual(shown(), ['default', def], 'and can be changed like any other');
   assert.deepEqual(store.libraryUsage()[b], ['Logo (scene)']);
-  store.removeLibraryItem(b);
-  assert.deepEqual(shown(), ['scene', a]);
-  store.stopScene();
-  assert.deepEqual(shown(), ['scene', def]);
-  store.removeScene(other.id);
-  assert.deepEqual(shown(), ['default', def]);
-  store.showScene(scene.id);
+  store.applyScene(scene.id);
   store.removeScene(scene.id);
-  assert.equal(store.getActiveSceneId(), null);
-  assert.deepEqual(shown(), ['default', def]);
+  assert.deepEqual(shown(), ['default', b], 'deleting the scene leaves the screens alone');
+  assert.equal(store.applyScene(scene.id), null);
 });
 
-test('scenes and display hours survive a backup; the scene that was on does not', () => {
+test('using a scene changes a group only when all its screens get the same', () => {
+  const [def, a, b] = ['default', 'a', 'b'].map(image);
+  const group = store.addGroup('Pair');
+  store.setDefaultPlaylist(group.id, [def]);
+  const [x, y] = ['X', 'Y'].map((name) => store.pairDevice({ name, ip: '', groupId: group.id, kind: 'browser' }));
+  const scene = store.addScene({ name: 'S', content: { [`device:${x.id}`]: [a], [`device:${y.id}`]: [b] }, schedules: [] });
+  assert.deepEqual(store.applyScene(scene.id), ['X', 'Y']);
+  assert.deepEqual(store.getGroup(group.id)!.defaultPlaylist, [def]);
+  store.updateScene(scene.id, { content: { [`device:${x.id}`]: [a] } });
+  assert.deepEqual(store.applyScene(scene.id), ['X'], 'the other screen is not in the scene');
+  store.updateScene(scene.id, { content: { [`device:${x.id}`]: [a], [`device:${y.id}`]: [a] } });
+  assert.deepEqual(store.applyScene(scene.id), []);
+  assert.deepEqual(store.getGroup(group.id)!.defaultPlaylist, [a]);
+});
+
+test('scenes and display hours survive a backup', () => {
   const a = image('a');
   const room = roomNamed('York Room');
   const scene = store.addScene({ name: 'Logo', content: { [`room:${room.id}`]: [a] }, schedules: [] });
-  store.showScene(scene.id);
   const backup = JSON.parse(JSON.stringify(store.exportBackup()));
   store.removeScene(scene.id);
   store.restoreBackup(backup);
   assert.deepEqual(store.listScenes(), [scene]);
-  assert.equal(store.getActiveSceneId(), null);
   delete backup.scenes;
   backup.library = [];
   store.restoreBackup(backup);
@@ -313,10 +324,8 @@ test('HTTP: scenes, display hours and booking wording check what they are sent',
   }
   assert.equal(await send('POST', '/api/scenes', { name: 'S', schedules: [{ start: '2026-01-01', end: '2026-01-02', startTime: '10:00', endTime: '11:00', daysOfWeek: [1] }] }), 201);
   const { id } = store.listScenes().at(-1)!;
-  assert.equal(await send('PUT', '/api/scenes/active', { id }), 204);
-  assert.equal(store.getActiveSceneId(), id);
-  assert.equal(await send('PUT', '/api/scenes/active', { id: 'nope' }), 404);
-  assert.equal(await send('PUT', '/api/scenes/active', { id: null }), 204);
+  assert.equal(await send('POST', `/api/scenes/${id}/apply`), 200);
+  assert.equal(await send('POST', '/api/scenes/nope/apply'), 404);
   assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: true, start: '08:00', end: '08:00' } }), 400);
   assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: true, start: '08:00', end: '25:00' } }), 400);
   assert.equal(await send('PATCH', '/api/settings', { displayHours: { enabled: false, start: '08:00', end: '20:00' } }), 204);

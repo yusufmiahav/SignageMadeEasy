@@ -23,7 +23,7 @@ export function useAppState() {
   const [roomsData, setRoomsData] = useState<RoomsData>({
     rooms: [], spaces: [], feed: { configured: false, maskedUrl: null, lastSuccessAt: null, lastError: null, stale: false }, bookings: [],
   });
-  const [scenesData, setScenesData] = useState<ScenesData>({ scenes: [], activeId: null });
+  const [scenesData, setScenesData] = useState<ScenesData>({ scenes: [] });
   const [displayHours, setDisplayHoursState] = useState<DisplayHours | null>(null);
   // Defaults true (see hub/src/store.ts's getSafetyHold) — matches this project's
   // original always-on behavior until the initial load below overwrites it with the
@@ -674,7 +674,11 @@ export function useAppState() {
   }, [changeScenes]);
   const updateScene = useCallback((id: string, changes: Partial<Omit<Scene, 'id'>>) => changeScenes(() => api.updateScene(id, changes)), [changeScenes]);
   const deleteScene = useCallback((id: string) => changeScenes(() => api.deleteScene(id), 'Scene deleted'), [changeScenes]);
-  const setActiveScene = useCallback((scene: Scene | null) => changeScenes(() => api.setActiveScene(scene?.id ?? null), scene ? `${scene.name} is on` : 'Scene stopped'), [changeScenes]);
+  const applyScene = useCallback(async (scene: Scene) => {
+    let skipped: string[] = [];
+    const ok = await changeScenes(async () => { ({ skipped } = await api.applyScene(scene.id)); await refreshGroups(); });
+    if (ok) showToast(skipped.length > 0 ? `Not changed, as they share a group's content: ${skipped.join(', ')}` : `${scene.name} is now everyday content`);
+  }, [changeScenes, refreshGroups, showToast]);
   const setDisplayHours = useCallback((hours: DisplayHours) => changeRooms(async () => {
     await api.setDisplayHours(hours);
     setDisplayHoursState(hours);
@@ -1183,7 +1187,7 @@ export function useAppState() {
     addScene,
     updateScene,
     deleteScene,
-    setActiveScene,
+    applyScene,
     displayHours,
     setDisplayHours,
     renameDevice,

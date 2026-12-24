@@ -159,7 +159,7 @@ export const httpClient: SignageApiClient = {
   addScene: (input) => request<Scene>('/api/scenes', { method: 'POST', ...json(input) }),
   updateScene: async (id, changes) => { await request<Scene>(`/api/scenes/${id}`, { method: 'PATCH', ...json(changes) }); },
   deleteScene: (id) => request<void>(`/api/scenes/${id}`, { method: 'DELETE' }),
-  setActiveScene: (id) => request<void>('/api/scenes/active', { method: 'PUT', ...json({ id }) }),
+  applyScene: (id) => request<{ skipped: string[] }>(`/api/scenes/${id}/apply`, { method: 'POST' }),
   setDisplayHours: (displayHours) => request<void>('/api/settings', { method: 'PATCH', ...json({ displayHours }) }),
 
   setDeviceLocation: (id, locationId) => request<void>(`/api/devices/${id}`, { method: 'PATCH', ...json({ locationId }) }),
